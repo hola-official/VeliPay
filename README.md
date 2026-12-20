@@ -22,6 +22,15 @@ npm test                    # SDK receipt tests
 cd contracts && cargo test  # 19 contract tests
 ```
 
+
+## Screenshots
+
+| Employer & agent policy | Public explorer | Auditor portal |
+|---|---|---|
+| ![Employer](docs/screenshots/employer.png) | ![Explorer](docs/screenshots/explorer.png) | ![Auditor](docs/screenshots/auditor.png) |
+
+All data is live from the Testnet contract.
+
 ## What's in the repo
 
 | Path | What it is |
