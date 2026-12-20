@@ -1,0 +1,6 @@
+{
+  "name": "veilpay-node-agent-example",
+  "private": true,
+  "type": "module",
+  "dependencies": { "@veilpay/sdk": "*" }
+}

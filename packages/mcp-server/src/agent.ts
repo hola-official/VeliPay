@@ -59,7 +59,7 @@ export async function payContractor(args: { recipient: string; amountXlm: string
     return { status: "paid" as const, record_id: result, tx_hash: hash, explorer: txUrl(hash) };
   } catch (e) {
     if (e instanceof VeilPayError) {
-      return { status: "rejected_by_contract" as const, error: e.name, code: e.code, message: e.message };
+      return { status: "rejected_by_contract" as const, error: e.name, code: e.code, message: e.message, hint: e.hint, retryable: e.retryable };
     }
     throw e;
   }

@@ -13,7 +13,7 @@ Requires Node 22 (tested on 20.20 as well), npm, and for the contract: Rust with
 ```bash
 npm install
 cp .env.example .env        # fill in, or run `npm run deploy:testnet` to create everything
-npm run dev                 # http://localhost:3000
+npm run dev                 # http://localhost:3000 (landing), /console (the app)
 ```
 
 ```bash
@@ -36,9 +36,11 @@ All data is live from the Testnet contract.
 | Path | What it is |
 |---|---|
 | `contracts/veilpay` | Soroban contract (Rust): treasury, spend policies, payouts, audit records |
-| `packages/sdk` | TypeScript SDK: contract client, receipt encryption and auditor decryption |
+| `packages/sdk` | TypeScript SDK: contract client, receipt encryption, auditor decryption, typed errors with agent-readable hints |
 | `packages/mcp-server` | MCP server (stdio) and `veilpay` CLI for AI agents |
-| `apps/web` | Next.js app: Employer & Agent Policy, Public Explorer, Auditor Portal |
+| `apps/web` | Next.js app: landing page (`/`) and operator console (`/console`: Overview, Payouts, Public explorer, Auditor). Serves the agent guide at `/skill.md` and `/llms.txt` |
+| `examples/` | A plain-Node agent loop and a Claude Desktop MCP config |
+| `ARCHITECTURE.md` | Roles, payout flow, receipt format, failure modes, privacy table |
 | `scripts/deploy-testnet.mjs` | One command: fund accounts, deploy, pay, prove the caps reject, write DEPLOYMENTS.md |
 
 ## Architecture
@@ -103,4 +105,4 @@ We evaluated OpenZeppelin's `stellar-confidential` (v0.8.0) as the settlement la
 
 ## Submission
 
-See [SUBMISSION.md](SUBMISSION.md) for the pitch and demo-video script. The UI deep-links straight to each tab: `/?tab=explorer`, `/?tab=auditor&demo=1`.
+See [SUBMISSION.md](SUBMISSION.md) for the pitch and demo-video script. The console deep-links to each section: `/console?tab=explorer`, `/console?tab=auditor&demo=1` (opens the receipts automatically). Agents can start from [`/skill.md`](apps/web/public/skill.md). The full system design is in [ARCHITECTURE.md](ARCHITECTURE.md).

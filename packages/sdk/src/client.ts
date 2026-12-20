@@ -21,6 +21,27 @@ export const ERROR_CODES = {
 } as const;
 export type ErrorName = (typeof ERROR_CODES)[keyof typeof ERROR_CODES];
 
+/**
+ * What to do about each contract error, written for an AI agent or an operator.
+ * `retryable` means the same call can succeed later without a human changing anything.
+ */
+export const ERROR_HINTS: Record<ErrorName, { hint: string; retryable: boolean }> = {
+  AlreadyInitialized: { hint: "The contract is already set up. Nothing to do.", retryable: false },
+  NotInitialized: { hint: "The contract has not been initialized. Ask the admin to run the deploy script.", retryable: false },
+  InvalidAmount: { hint: "Every amount must be greater than zero.", retryable: false },
+  InvalidPolicy: { hint: "Limits must be positive and the per-payout limit cannot exceed the 24-hour budget.", retryable: false },
+  PolicyNotFound: { hint: "This wallet is not an authorized operator. Ask the admin to set a spending policy for it.", retryable: false },
+  OperatorRevoked: { hint: "The admin revoked this operator. Stop paying and ask a human to reinstate it.", retryable: false },
+  ExceedsMaxPerTx: { hint: "The batch total is over the per-payout limit. Ask the user whether to pay less, or ask the admin to raise the limit. Do not split the payment to get around it.", retryable: false },
+  ExceedsDailyCap: { hint: "Not enough budget left in the rolling 24 hours. Check check_budget and retry once spend ages out (24 to 25 hours).", retryable: true },
+  RecipientNotAllowed: { hint: "A recipient is not on this operator's allowlist. Ask the admin to add it.", retryable: false },
+  EmptyBatch: { hint: "Send at least one payout.", retryable: false },
+  BatchTooLarge: { hint: "A batch holds at most 20 payouts. Split it.", retryable: false },
+  InvalidCiphertext: { hint: "A sealed receipt is empty or over 1024 bytes. Shorten the role or invoice text.", retryable: false },
+  InsufficientTreasury: { hint: "The treasury cannot cover this batch. Ask the admin to deposit more XLM.", retryable: true },
+  TooManyRecipients: { hint: "The allowlist holds at most 100 addresses.", retryable: false },
+};
+
 export class VeilPayError extends Error {
   constructor(
     public readonly code: number,
@@ -29,7 +50,15 @@ export class VeilPayError extends Error {
   ) {
     super(`${name} (contract error #${code})${detail ? `: ${detail}` : ""}`);
   }
+  /** What to do next, in plain words. */
+  get hint(): string {
+    return this.name === "Unknown" ? "Unknown contract error. Check the contract version." : ERROR_HINTS[this.name].hint;
+  }
+  get retryable(): boolean {
+    return this.name === "Unknown" ? false : ERROR_HINTS[this.name].retryable;
+  }
   static from(e: unknown): VeilPayError | undefined {
+    if (e instanceof VeilPayError) return e;
     const m = String((e as Error)?.message ?? e).match(/Error\(Contract, #(\d+)\)/);
     if (!m) return undefined;
     const code = Number(m[1]);

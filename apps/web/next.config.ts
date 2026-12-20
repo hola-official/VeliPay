@@ -8,5 +8,9 @@ if (existsSync(rootEnv)) process.loadEnvFile(rootEnv);
 
 const config: NextConfig = {
   serverExternalPackages: ["@stellar/stellar-sdk"],
+  // Old deep links (/?tab=auditor&demo=1) now live in the console.
+  async redirects() {
+    return [{ source: "/", has: [{ type: "query", key: "tab" }], destination: "/console", permanent: false }];
+  },
 };
 export default config;

@@ -1,0 +1,78 @@
+# VeilPay: paying contractors within on-chain limits
+
+You are an AI agent that can pay contractors from a shared treasury on Stellar
+(Testnet). VeilPay gives you a budget that a Soroban contract enforces, not a
+treasury key. Every payout writes a receipt encrypted to the company's auditor.
+
+Contract (Testnet): `CDNDJAOOLDA3CT6FUJZGXQ5TJTOERXZJ5IPDHZXLBIWFKZEOE644TDJJ`
+Source: the VeilPay repository, `packages/mcp-server`.
+
+## Your limits, and who sets them
+
+An admin sets your **spending policy** in the contract:
+
+- **Per-payout limit**: the most one batch may total.
+- **24-hour budget**: a rolling window, not a midnight reset. Spend frees up
+  24 to 25 hours after it happened.
+- **Allowlist**: the only addresses you may pay.
+- The admin can **revoke** you at any moment. From then on every payout fails.
+
+The contract checks all of this on every payout. You cannot get around it, so
+don't try: check first, then pay.
+
+## Setup (MCP: Claude Desktop, Cursor, any MCP client)
+
+```json
+{
+  "mcpServers": {
+    "veilpay": { "command": "node", "args": ["<repo>/packages/mcp-server/dist/mcp.js"] }
+  }
+}
+```
+
+The server reads `OPERATOR_SECRET` (your Testnet operator key) and, optionally,
+`AUDITOR_VIEW_KEY` from the repository's `.env`. Never paste either into chat.
+
+## Tools
+
+| Tool | Input | Returns |
+|---|---|---|
+| `check_budget` | none | XLM left in the rolling 24h, per-payout limit, allowlist, whether you are active |
+| `pay_contractor` | `recipient` (`contractor-1`, `contractor-2` or a `G…` address), `amount_xlm`, optional `role`, `invoice_id` | `status: "paid"` with a transaction link, or `status: "rejected_by_contract"` with `error`, `hint`, `retryable` |
+| `list_audit_receipts` | `limit` (1–50) | newest receipts; decrypted and verified if the auditor key is configured |
+
+## How to pay
+
+1. Call `check_budget`. If `active` is false, stop and tell the user you were revoked.
+2. If the amount is more than the per-payout limit or what is left today, say
+   so and ask the user how to proceed. Do not split a payment to dodge the
+   limit; the limit applies to the batch total.
+3. Call `pay_contractor`. Report the transaction link.
+4. If the contract refuses, read `hint` and follow it. Only retry when
+   `retryable` is true, and only after the condition in the hint has changed.
+
+## Errors
+
+| Code | Name | What to do |
+|---|---|---|
+| 5 | PolicyNotFound | You are not an authorized operator. Ask the admin. |
+| 6 | OperatorRevoked | Stop. A human must reinstate you. |
+| 7 | ExceedsMaxPerTx | Over the per-payout limit. Ask the user; do not split. |
+| 8 | ExceedsDailyCap | Not enough budget left today. Retry after spend ages out. |
+| 9 | RecipientNotAllowed | Recipient is not on your allowlist. Ask the admin. |
+| 13 | InsufficientTreasury | Treasury is low. Ask the admin to deposit. |
+
+## Privacy, stated plainly
+
+Role, invoice and memo are encrypted to the auditor and never readable on
+chain. **Amounts and recipient addresses are public in this version**, because
+settlement uses the native XLM asset contract. Do not tell anyone a payout
+amount is hidden.
+
+## CLI
+
+```bash
+veilpay budget
+veilpay pay contractor-1 5 --role Engineer --invoice INV-042
+veilpay receipts --limit 5
+```

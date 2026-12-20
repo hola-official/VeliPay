@@ -1,121 +1,190 @@
-"use client";
-import { useCallback, useEffect, useState } from "react";
-import { Auditor } from "@/components/Auditor";
-import { Employer } from "@/components/Employer";
-import { Explorer } from "@/components/Explorer";
-import { short } from "@/lib/format";
-import type { AppState, Wallet } from "@/lib/types";
-import { connectFreighter } from "@/lib/wallet";
+import Link from "next/link";
+import { TESTNET } from "@veilpay/sdk/config";
+import { Mark, Wordmark } from "@/components/brand";
+import { LiveLedger } from "@/components/landing/LiveLedger";
 
-const TABS = [
-  { id: "employer", label: "Employer & Agent Policy", short: "Employer" },
-  { id: "explorer", label: "Public Explorer", short: "Explorer" },
-  { id: "auditor", label: "Auditor Portal", short: "Auditor" },
-] as const;
-type Tab = (typeof TABS)[number]["id"];
+const contractId = process.env.VEILPAY_CONTRACT_ID || TESTNET.contractId;
+const explorer = TESTNET.explorerUrl;
 
-export default function Home() {
-  const [tab, setTab] = useState<Tab>("employer");
-  const [state, setState] = useState<AppState | null>(null);
-  const [loadError, setLoadError] = useState<string | null>(null);
-  const [wallet, setWallet] = useState<Wallet>({ mode: "demo" });
-  const [walletError, setWalletError] = useState<string | null>(null);
+const steps = [
+  {
+    title: "Check the policy",
+    body: "The contract compares the whole batch with the operator's per-payout limit, rolling 24-hour budget and recipient list. Anything over is rejected on-chain, before money moves.",
+  },
+  {
+    title: "Settle",
+    body: "XLM moves from the contract treasury to each recipient in the same transaction.",
+  },
+  {
+    title: "Seal the receipt",
+    body: "Role, invoice and amount are encrypted to the auditor's key. The chain stores the sealed receipt and a sha256 commitment to it.",
+  },
+  {
+    title: "Audit",
+    body: "The auditor opens receipts in the browser, each one is checked against its commitment, and the books export as CSV.",
+  },
+];
 
-  const refresh = useCallback(async () => {
-    try {
-      const res = await fetch("/api/state", { cache: "no-store" });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.message ?? "failed to load");
-      setState(json);
-      setLoadError(null);
-    } catch (e) {
-      setLoadError((e as Error).message);
-    }
-  }, []);
+const privacy: [string, string, "private" | "public" | "verifiable"][] = [
+  ["Role, invoice and memo", "Encrypted to the auditor's key", "private"],
+  ["Receipt integrity", "sha256 commitment stored on-chain", "verifiable"],
+  ["Spending limits", "Stored and enforced by the contract", "public"],
+  ["Recipient address", "Part of every Stellar transfer", "public"],
+  ["Amount", "Visible in the XLM transfer in this version. Confidential-token settlement is next.", "public"],
+];
 
-  useEffect(() => {
-    const t = new URLSearchParams(window.location.search).get("tab");
-    if (TABS.some((x) => x.id === t)) setTab(t as Tab);
-  }, []);
+const tone = { private: "text-ok", verifiable: "text-fg", public: "text-mute" } as const;
+const toneLabel = { private: "Private", verifiable: "Verifiable", public: "Public" } as const;
 
-  const selectTab = (t: Tab) => {
-    setTab(t);
-    const url = new URL(window.location.href);
-    url.searchParams.set("tab", t);
-    url.searchParams.delete("demo");
-    window.history.replaceState(null, "", url);
-  };
-
-  useEffect(() => {
-    refresh();
-    const id = setInterval(refresh, 15000);
-    return () => clearInterval(id);
-  }, [refresh]);
-
-  async function useFreighter() {
-    setWalletError(null);
-    try {
-      setWallet({ mode: "freighter", address: await connectFreighter() });
-    } catch (e) {
-      setWalletError((e as Error).message);
+const mcpConfig = `{
+  "mcpServers": {
+    "veilpay": {
+      "command": "node",
+      "args": ["packages/mcp-server/dist/mcp.js"]
     }
   }
+}`;
 
+export default function Landing() {
   return (
-    <main className="mx-auto max-w-6xl overflow-x-hidden px-4 py-8 sm:px-6">
-      <header className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight text-white">Veil<span className="text-ok">Pay</span></h1>
-          <p className="text-sm text-gray-400">Policy-capped payroll and agent payouts on Stellar, with auditor-only receipts.</p>
-          {state && (
-            <a className="font-mono text-xs text-gray-500 hover:text-ok" href={`${state.explorerUrl}/contract/${state.contractId}`} target="_blank" rel="noreferrer">
-              Testnet contract {short(state.contractId, 6)} ↗
-            </a>
-          )}
-        </div>
-        <div className="flex flex-col items-start gap-1 sm:items-end">
-          <div className="flex w-full flex-col gap-1 rounded-lg border border-line p-1 text-xs sm:w-auto sm:flex-row">
-            <button
-              className={`rounded-md px-3 py-1.5 font-semibold ${wallet.mode === "demo" ? "bg-ok text-black" : "text-gray-300"}`}
-              onClick={() => setWallet({ mode: "demo" })}
-              disabled={state ? !state.demo.wallet : false}
-            >
-              Use Pre-Funded Testnet Demo Wallet
-            </button>
-            <button className={`rounded-md px-3 py-1.5 font-semibold ${wallet.mode === "freighter" ? "bg-ok text-black" : "text-gray-300"}`} onClick={useFreighter}>
-              {wallet.mode === "freighter" ? `Freighter ${short(wallet.address)}` : "Connect Freighter"}
-            </button>
-          </div>
-          {walletError && <p className="text-xs text-bad">{walletError}</p>}
-          <p className="text-[11px] text-gray-500">Testnet only. No real funds.</p>
-        </div>
+    <div className="overflow-x-hidden">
+      <header className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-5 sm:px-6">
+        <Wordmark />
+        <nav className="flex items-center gap-1 text-sm text-mute sm:gap-2">
+          <a href="#how" className="hidden rounded-md px-3 py-2 hover:text-fg sm:block">How it works</a>
+          <a href="#agents" className="hidden rounded-md px-3 py-2 hover:text-fg sm:block">For agents</a>
+          <a href="#privacy" className="hidden rounded-md px-3 py-2 hover:text-fg md:block">What&apos;s private</a>
+          <Link href="/console" className="ml-1 inline-flex h-9 items-center rounded-lg bg-fg px-3.5 font-semibold text-bg hover:bg-white">
+            Open the console
+          </Link>
+        </nav>
       </header>
 
-      <nav className="mb-6 flex gap-1 overflow-x-auto border-b border-line" role="tablist">
-        {TABS.map((t) => (
-          <button
-            key={t.id}
-            role="tab"
-            aria-selected={tab === t.id}
-            onClick={() => selectTab(t.id)}
-            className={`-mb-px border-b-2 px-4 py-2 text-sm font-medium whitespace-nowrap ${tab === t.id ? "border-ok text-white" : "border-transparent text-gray-400 hover:text-gray-200"}`}
-          >
-            <span className="hidden sm:inline">{t.label}</span>
-            <span className="sm:hidden">{t.short}</span>
-          </button>
-        ))}
-      </nav>
+      <main>
+        <section className="mx-auto grid max-w-6xl gap-12 px-4 pt-10 pb-20 sm:px-6 lg:grid-cols-[1.05fr_1fr] lg:items-center lg:gap-16 lg:pt-20 lg:pb-28">
+          <div className="max-w-xl">
+            <h1 className="text-[clamp(2.3rem,5.2vw,3.9rem)] leading-[1.02] font-semibold tracking-[-0.035em] text-balance text-fg">
+              Payroll for people and agents, sealed for everyone but your auditor.
+            </h1>
+            <p className="mt-6 max-w-[34rem] text-[17px] leading-relaxed text-mute">
+              Give a payroll clerk or an AI agent a budget the Stellar contract enforces. Every payout writes a sealed
+              receipt to the chain. Your auditor opens it, checks it against its commitment and exports the books.
+            </p>
+            <div className="mt-8 flex flex-wrap gap-3">
+              <Link href="/console" className="inline-flex h-11 items-center rounded-lg bg-fg px-5 text-[15px] font-semibold text-bg hover:bg-white">
+                Open the console
+              </Link>
+              <a href="/skill.md" className="inline-flex h-11 items-center rounded-lg border border-line px-5 text-[15px] font-semibold text-fg hover:border-mute">
+                Read the agent guide
+              </a>
+            </div>
+            <p className="mt-6 text-sm text-dim">Runs on Stellar Testnet with a pre-funded demo wallet. No sign-up, no real funds.</p>
+          </div>
+          <LiveLedger />
+        </section>
 
-      {loadError && <p className="mb-4 rounded-lg border border-red-500/40 bg-red-500/10 p-3 text-sm text-red-200">Could not reach Stellar Testnet: {loadError}. Retrying…</p>}
-      {!state ? (
-        !loadError && <p className="text-gray-500">Loading live contract state…</p>
-      ) : tab === "employer" ? (
-        <Employer state={state} wallet={wallet} refresh={refresh} />
-      ) : tab === "explorer" ? (
-        <Explorer state={state} />
-      ) : (
-        <Auditor state={state} />
-      )}
-    </main>
+        <section id="how" className="border-t border-line bg-raised/60">
+          <div className="mx-auto max-w-6xl px-4 py-20 sm:px-6">
+            <h2 className="max-w-2xl text-3xl font-semibold tracking-[-0.025em] text-fg sm:text-[2.4rem] sm:leading-[1.1]">
+              One transaction, four things happen.
+            </h2>
+            <ol className="mt-12 grid gap-px overflow-hidden rounded-2xl border border-line bg-line sm:grid-cols-2 lg:grid-cols-4">
+              {steps.map((s, i) => (
+                <li key={s.title} className="bg-bg p-6">
+                  <span className="font-mono text-sm text-dim">{i + 1}</span>
+                  <h3 className="mt-6 text-lg font-semibold text-fg">{s.title}</h3>
+                  <p className="mt-2 text-[15px] leading-relaxed text-mute">{s.body}</p>
+                </li>
+              ))}
+            </ol>
+          </div>
+        </section>
+
+        <section id="agents" className="mx-auto grid max-w-6xl gap-12 px-4 py-20 sm:px-6 lg:grid-cols-2 lg:gap-16">
+          <div className="max-w-lg">
+            <h2 className="text-3xl font-semibold tracking-[-0.025em] text-fg sm:text-[2.4rem] sm:leading-[1.1]">
+              Give an agent a budget, not your treasury key.
+            </h2>
+            <p className="mt-5 text-[17px] leading-relaxed text-mute">
+              The VeilPay MCP server lets Claude, or any MCP client, pay contractors from a shared treasury. The agent
+              signs as an operator whose limits live in the contract, so a confused or compromised agent hits the same
+              wall a script would.
+            </p>
+            <dl className="mt-8 divide-y divide-line border-y border-line">
+              {[
+                ["check_budget", "What's left in the rolling 24 hours, the per-payout limit and the allowlist."],
+                ["pay_contractor", "Pays and seals the receipt, or returns the contract's reason for refusing."],
+                ["list_audit_receipts", "Opens receipts with the auditor key, for reconciliation."],
+              ].map(([k, v]) => (
+                <div key={k} className="grid gap-1 py-4 sm:grid-cols-[11rem_1fr] sm:gap-4">
+                  <dt className="font-mono text-sm text-fg">{k}</dt>
+                  <dd className="text-[15px] text-mute">{v}</dd>
+                </div>
+              ))}
+            </dl>
+          </div>
+          <div className="flex min-w-0 flex-col gap-4">
+            <figure className="overflow-hidden rounded-2xl border border-line bg-card">
+              <figcaption className="border-b border-line px-4 py-2.5 text-[13px] text-mute">claude_desktop_config.json</figcaption>
+              <pre className="overflow-x-auto p-4 font-mono text-[13px] leading-relaxed text-fg">{mcpConfig}</pre>
+            </figure>
+            <figure className="overflow-hidden rounded-2xl border border-line bg-card">
+              <figcaption className="border-b border-line px-4 py-2.5 text-[13px] text-mute">Example run of npm run demo:agent</figcaption>
+              <pre className="overflow-x-auto p-4 font-mono text-[13px] leading-relaxed text-mute">
+                <span className="text-fg">budget</span>{"   20.00 XLM left today, 50.00 per payout\n"}
+                <span className="text-fg">pay</span>{"      5 XLM to contractor-1  "}<span className="text-ok">paid</span>{"\n"}
+                <span className="text-fg">pay</span>{"      51 XLM to contractor-2  "}<span className="text-bad">refused by contract</span>{"\n"}
+                {"         ExceedsMaxPerTx (#7): over the 50 XLM per-payout limit"}
+              </pre>
+            </figure>
+          </div>
+        </section>
+
+        <section id="privacy" className="border-t border-line bg-raised/60">
+          <div className="mx-auto max-w-6xl px-4 py-20 sm:px-6">
+            <div className="grid gap-10 lg:grid-cols-[1fr_1.4fr] lg:gap-16">
+              <div className="max-w-md">
+                <h2 className="text-3xl font-semibold tracking-[-0.025em] text-fg sm:text-[2.4rem] sm:leading-[1.1]">
+                  What stays private, and what doesn&apos;t yet.
+                </h2>
+                <p className="mt-5 text-[17px] leading-relaxed text-mute">
+                  Payroll tools that overclaim privacy get people hurt. Here is exactly what a stranger reading Stellar can
+                  and cannot learn from a VeilPay payout today.
+                </p>
+              </div>
+              <dl className="divide-y divide-line overflow-hidden rounded-2xl border border-line bg-bg text-[15px]" aria-label="What the public can see for each payout">
+                {privacy.map(([what, how, t]) => (
+                  <div key={what} className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-1 px-5 py-4 sm:grid-cols-[38%_1fr_auto]">
+                    <dt className="font-medium text-fg">{what}</dt>
+                    <dd className={`text-sm font-medium whitespace-nowrap sm:order-last ${tone[t]}`}>{toneLabel[t]}</dd>
+                    <dd className="col-span-2 text-mute sm:col-span-1">{how}</dd>
+                  </div>
+                ))}
+              </dl>
+            </div>
+          </div>
+        </section>
+
+        <section className="mx-auto max-w-6xl px-4 py-20 text-center sm:px-6">
+          <Mark className="mx-auto size-10" />
+          <h2 className="mx-auto mt-6 max-w-xl text-3xl font-semibold tracking-[-0.025em] text-fg sm:text-[2.4rem] sm:leading-[1.1]">
+            Run a payout on Testnet in under a minute.
+          </h2>
+          <p className="mx-auto mt-4 max-w-md text-[17px] text-mute">The demo wallet is already funded and authorized. Try going over the limit too.</p>
+          <Link href="/console" className="mt-8 inline-flex h-11 items-center rounded-lg bg-fg px-5 text-[15px] font-semibold text-bg hover:bg-white">
+            Open the console
+          </Link>
+        </section>
+      </main>
+
+      <footer className="border-t border-line">
+        <div className="mx-auto flex max-w-6xl flex-col gap-3 px-4 py-8 text-sm text-dim sm:flex-row sm:items-center sm:justify-between sm:px-6">
+          <p>VeilPay, built for Stellar Hacks: Full Orbit. Testnet only.</p>
+          <a href={`${explorer}/contract/${contractId}`} target="_blank" rel="noreferrer" className="font-mono text-xs hover:text-fg">
+            {contractId.slice(0, 8)}…{contractId.slice(-8)}
+          </a>
+        </div>
+      </footer>
+    </div>
   );
 }

@@ -24,10 +24,10 @@ Soroban (Rust, soroban-sdk 30) · TypeScript SDK (@stellar/stellar-sdk, @noble c
 
 ## Demo video script (about 3 minutes)
 1. **Hook (15s).** "Giving an AI agent your treasury key is terrifying. VeilPay gives it a budget the blockchain enforces."
-2. **Employer tab (45s).** Show the treasury balance and the agent policy (50 XLM per tx, 60 per day). Pay two contractors with the demo wallet and open the transaction on Stellar Expert.
-3. **Cap enforcement (30s).** Enter 51 XLM. The preview warns, submitting fails with `ExceedsMaxPerTx (#7)` from the contract. Click Emergency revoke, try again, get `OperatorRevoked (#6)`. Reinstate.
+2. **Landing to console (45s).** On the landing page flip the hero ledger from "Anyone" to "Your auditor". Open the console: Overview shows treasury, budget meter and policy. On Payouts, pay two contractors with the demo wallet and open the transaction on Stellar Expert.
+3. **Cap enforcement (30s).** Enter 51 XLM. The preview warns, submitting fails with `ExceedsMaxPerTx (#7)` from the contract. Click "Revoke agent now", try again, get `OperatorRevoked (#6)`. Reinstate.
 4. **Agent (30s).** In a terminal run `npm run demo:agent`: budget check, a paid payout with a tx link, then an over-cap payout rejected by the contract.
-5. **Public Explorer (20s).** Commitments only, shown as encrypted badges, plus the honest note about settlement amounts.
+5. **Public Explorer (20s).** Commitments only, shown as sealed amber strips, plus the honest note about settlement amounts.
 6. **Auditor (30s).** Click "Load Demo Auditor View Key". Receipts unscramble into amounts with "Verified Against On-Chain Commitment ✓". Export the tax CSV.
 7. **Close (10s).** Live on Testnet, open source, MCP-ready. Next: confidential-token settlement for hidden amounts.
 
