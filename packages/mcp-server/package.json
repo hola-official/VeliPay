@@ -1,0 +1,17 @@
+{
+  "name": "@veilpay/mcp-server",
+  "version": "0.1.0",
+  "type": "module",
+  "bin": { "veilpay": "./dist/cli.js", "veilpay-mcp": "./dist/mcp.js" },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "demo": "tsc -p tsconfig.json && node dist/cli.js demo",
+    "mcp": "node dist/mcp.js"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.3",
+    "@veilpay/sdk": "0.1.0",
+    "zod": "^4.0.0"
+  },
+  "devDependencies": { "@types/node": "^20.17.0", "typescript": "^5.9.3" }
+}

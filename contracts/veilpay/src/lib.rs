@@ -1,0 +1,301 @@
+#![no_std]
+//! VeilPay: policy-controlled payouts with encrypted, auditor-readable receipts.
+//!
+//! # Privacy boundary
+//!
+//! Settlement uses a standard Stellar Asset Contract. `PayoutItem::amount` is a
+//! public transaction argument and the SAC's `transfer` event publishes it too.
+//! What is encrypted is the receipt (role, invoice, memo, salt). Hiding amounts
+//! needs a confidential token as the settlement layer; see `CLAUDE.md`.
+
+mod errors;
+mod events;
+mod storage;
+mod types;
+
+#[cfg(test)]
+mod test;
+
+pub use errors::Error;
+pub use types::{AuditRecord, Config, PayoutItem, SpendBucket, SpendPolicy};
+
+use soroban_sdk::{contract, contractimpl, token::TokenClient, Address, BytesN, Env, Vec};
+
+pub const MAX_BATCH: u32 = 20;
+pub const MAX_ALLOWED_RECIPIENTS: u32 = 100;
+pub const MAX_CIPHERTEXT_LEN: u32 = 1024;
+pub const MAX_PAGE: u32 = 50;
+const SECS_PER_HOUR: u64 = 3600;
+const WINDOW_HOURS: u64 = 24;
+
+#[contract]
+pub struct VeilPay;
+
+#[contractimpl]
+impl VeilPay {
+    pub fn initialize(
+        env: Env,
+        admin: Address,
+        token: Address,
+        auditor_pubkey: BytesN<32>,
+    ) -> Result<(), Error> {
+        if storage::has_config(&env) {
+            return Err(Error::AlreadyInitialized);
+        }
+        admin.require_auth();
+        storage::set_config(
+            &env,
+            &Config {
+                admin,
+                token,
+                auditor_pubkey,
+                auditor_key_version: 1,
+            },
+        );
+        storage::extend_instance(&env);
+        Ok(())
+    }
+
+    /// Create or replace an operator's policy. Also reinstates a revoked
+    /// operator. Spend already made in the last 24h still counts.
+    pub fn set_spend_policy(
+        env: Env,
+        operator: Address,
+        max_per_tx: i128,
+        daily_cap: i128,
+        allowed_recipients: Vec<Address>,
+    ) -> Result<(), Error> {
+        Self::require_admin(&env)?;
+        if max_per_tx <= 0 || daily_cap < max_per_tx {
+            return Err(Error::InvalidPolicy);
+        }
+        if allowed_recipients.len() > MAX_ALLOWED_RECIPIENTS {
+            return Err(Error::TooManyRecipients);
+        }
+        storage::set_policy(
+            &env,
+            &operator,
+            &SpendPolicy {
+                max_per_tx,
+                daily_cap,
+                allowed_recipients,
+                active: true,
+            },
+        );
+        events::PolicySet { operator }.publish(&env);
+        Ok(())
+    }
+
+    /// Immediately blocks all further payouts by `operator`.
+    pub fn revoke_operator(env: Env, operator: Address) -> Result<(), Error> {
+        Self::require_admin(&env)?;
+        let mut policy = storage::get_policy(&env, &operator)?;
+        policy.active = false;
+        storage::set_policy(&env, &operator, &policy);
+        events::OperatorRevoked { operator }.publish(&env);
+        Ok(())
+    }
+
+    pub fn deposit_treasury(env: Env, from: Address, amount: i128) -> Result<(), Error> {
+        let config = storage::get_config(&env)?;
+        from.require_auth();
+        if amount <= 0 {
+            return Err(Error::InvalidAmount);
+        }
+        storage::extend_instance(&env);
+        TokenClient::new(&env, &config.token).transfer(
+            &from,
+            env.current_contract_address(),
+            &amount,
+        );
+        Ok(())
+    }
+
+    /// Admin recovery path, so deposited funds can never be stranded.
+    pub fn withdraw_treasury(env: Env, to: Address, amount: i128) -> Result<(), Error> {
+        let config = Self::require_admin(&env)?;
+        if amount <= 0 {
+            return Err(Error::InvalidAmount);
+        }
+        let token = TokenClient::new(&env, &config.token);
+        let treasury = env.current_contract_address();
+        if token.balance(&treasury) < amount {
+            return Err(Error::InsufficientTreasury);
+        }
+        token.transfer(&treasury, &to, &amount);
+        Ok(())
+    }
+
+    /// Pay a batch atomically: every item settles, or none does.
+    /// Returns the id of the first audit record written.
+    pub fn execute_confidential_payout(
+        env: Env,
+        operator: Address,
+        batch: Vec<PayoutItem>,
+    ) -> Result<u32, Error> {
+        let config = storage::get_config(&env)?;
+        operator.require_auth();
+
+        let policy = storage::get_policy(&env, &operator)?;
+        if !policy.active {
+            return Err(Error::OperatorRevoked);
+        }
+        if batch.is_empty() {
+            return Err(Error::EmptyBatch);
+        }
+        if batch.len() > MAX_BATCH {
+            return Err(Error::BatchTooLarge);
+        }
+
+        let mut total: i128 = 0;
+        for item in batch.iter() {
+            if item.amount <= 0 {
+                return Err(Error::InvalidAmount);
+            }
+            if item.ciphertext.is_empty() || item.ciphertext.len() > MAX_CIPHERTEXT_LEN {
+                return Err(Error::InvalidCiphertext);
+            }
+            if !policy.allowed_recipients.is_empty()
+                && !policy.allowed_recipients.contains(&item.recipient)
+            {
+                return Err(Error::RecipientNotAllowed);
+            }
+            total = total.checked_add(item.amount).ok_or(Error::InvalidAmount)?;
+        }
+        if total > policy.max_per_tx {
+            return Err(Error::ExceedsMaxPerTx);
+        }
+
+        let (mut buckets, spent) = Self::live_spend(&env, &operator);
+        if total > policy.daily_cap.saturating_sub(spent) {
+            return Err(Error::ExceedsDailyCap);
+        }
+
+        let token = TokenClient::new(&env, &config.token);
+        let treasury = env.current_contract_address();
+        if token.balance(&treasury) < total {
+            return Err(Error::InsufficientTreasury);
+        }
+
+        // Effects before interactions.
+        let hour = env.ledger().timestamp() / SECS_PER_HOUR;
+        match buckets.last() {
+            Some(last) if last.hour == hour => buckets.set(
+                buckets.len() - 1,
+                SpendBucket {
+                    hour,
+                    amount: last.amount + total,
+                },
+            ),
+            _ => buckets.push_back(SpendBucket {
+                hour,
+                amount: total,
+            }),
+        }
+        storage::set_spend(&env, &operator, &buckets);
+        storage::extend_policy(&env, &operator);
+
+        let first_id = storage::record_count(&env);
+        storage::set_record_count(&env, first_id + batch.len());
+        storage::extend_instance(&env);
+
+        for (i, item) in batch.iter().enumerate() {
+            let id = first_id + i as u32;
+            storage::set_record(
+                &env,
+                &AuditRecord {
+                    id,
+                    operator: operator.clone(),
+                    recipient: item.recipient.clone(),
+                    commitment: item.commitment.clone(),
+                    ciphertext: item.ciphertext,
+                    auditor_key_version: config.auditor_key_version,
+                    timestamp: env.ledger().timestamp(),
+                    ledger: env.ledger().sequence(),
+                },
+            );
+            events::PayoutRecorded {
+                operator: operator.clone(),
+                record_id: id,
+                commitment: item.commitment,
+            }
+            .publish(&env);
+            token.transfer(&treasury, &item.recipient, &item.amount);
+        }
+        Ok(first_id)
+    }
+
+    /// Rotate the auditor key. Existing records stay readable by the old key only.
+    pub fn update_auditor_key(env: Env, new_auditor_pubkey: BytesN<32>) -> Result<(), Error> {
+        let mut config = Self::require_admin(&env)?;
+        config.auditor_pubkey = new_auditor_pubkey;
+        config.auditor_key_version += 1;
+        storage::set_config(&env, &config);
+        events::AuditorKeyUpdated {
+            version: config.auditor_key_version,
+        }
+        .publish(&env);
+        Ok(())
+    }
+
+    /// Records in id order, at most `MAX_PAGE` per call.
+    pub fn get_audit_records(env: Env, offset: u32, limit: u32) -> Vec<AuditRecord> {
+        let end = offset
+            .saturating_add(limit.min(MAX_PAGE))
+            .min(storage::record_count(&env));
+        let mut out = Vec::new(&env);
+        for id in offset..end {
+            if let Some(record) = storage::get_record(&env, id) {
+                out.push_back(record);
+            }
+        }
+        out
+    }
+
+    pub fn get_record_count(env: Env) -> u32 {
+        storage::record_count(&env)
+    }
+
+    pub fn get_policy(env: Env, operator: Address) -> Result<SpendPolicy, Error> {
+        storage::get_policy(&env, &operator)
+    }
+
+    pub fn get_config(env: Env) -> Result<Config, Error> {
+        storage::get_config(&env)
+    }
+
+    /// What `operator` can still spend right now under its daily cap.
+    pub fn get_remaining_budget(env: Env, operator: Address) -> Result<i128, Error> {
+        let policy = storage::get_policy(&env, &operator)?;
+        if !policy.active {
+            return Ok(0);
+        }
+        let (_, spent) = Self::live_spend(&env, &operator);
+        Ok(policy.daily_cap.saturating_sub(spent).max(0))
+    }
+}
+
+impl VeilPay {
+    fn require_admin(env: &Env) -> Result<Config, Error> {
+        let config = storage::get_config(env)?;
+        config.admin.require_auth();
+        storage::extend_instance(env);
+        Ok(config)
+    }
+
+    /// Hourly buckets that can overlap the last 24h, and their sum. The oldest
+    /// partial hour is counted in full, so the cap is never exceeded over any
+    /// 24h period; budget frees up 24 to 25 hours after it was spent.
+    fn live_spend(env: &Env, operator: &Address) -> (Vec<SpendBucket>, i128) {
+        let now_hour = env.ledger().timestamp() / SECS_PER_HOUR;
+        let mut live = Vec::new(env);
+        let mut sum: i128 = 0;
+        for bucket in storage::get_spend(env, operator).iter() {
+            if bucket.hour + WINDOW_HOURS >= now_hour {
+                sum += bucket.amount;
+                live.push_back(bucket);
+            }
+        }
+        (live, sum)
+    }
+}

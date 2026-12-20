@@ -1,0 +1,19 @@
+# dependencies and build output
+node_modules/
+dist/
+.next/
+*.tsbuildinfo
+target/
+contracts/veilpay/test_snapshots/
+
+# secrets (TESTNET keys live here; never commit)
+.env
+.env.local
+.env.*.local
+.stellar/
+
+# local tooling
+references/
+graphify-out/
+.claude/
+*.log
