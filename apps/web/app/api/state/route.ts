@@ -1,4 +1,4 @@
-import { client, contractors, demoAdmin, errorResponse, network, operatorAddress, xlm } from "@/lib/server";
+import { client, contractors, demoAdmin, errorResponse, network, operatorAddress, sponsor, xlm } from "@/lib/server";
 
 export const dynamic = "force-dynamic";
 
@@ -6,18 +6,31 @@ export const dynamic = "force-dynamic";
 export async function GET() {
   try {
     const op = operatorAddress();
-    const [config, treasury, records, policy, remaining] = await Promise.all([
+    const [config, treasury, records, policy, remaining, reserved, batches] = await Promise.all([
       client.getConfig(),
       client.treasuryBalance(),
       client.fetchPublicLedger(),
       op ? client.getPolicy(op).catch(() => null) : null,
       op ? client.getRemainingBudget(op).catch(() => 0n) : 0n,
+      client.getReserved(),
+      client.getBatchCount().then((n) => client.getSealedBatches(Math.max(0, n - 10), 10)),
     ]);
+    const slots = await Promise.all(batches.map((b) => client.getBatchSlots(b.id)));
+    const sealed = batches
+      .map((b, i) => ({
+        ...b,
+        total: b.total.toString(),
+        remaining: b.remaining.toString(),
+        slots: slots[i],
+      }))
+      .reverse();
     return Response.json({
       contractId: network.contractId,
       explorerUrl: network.explorerUrl,
       config,
       treasuryXlm: xlm(treasury),
+      reservedXlm: xlm(reserved),
+      sealed,
       operator: {
         address: op,
         policy: policy && {
@@ -30,7 +43,7 @@ export async function GET() {
       },
       records,
       contractors,
-      demo: { wallet: Boolean(demoAdmin() && op), viewKey: Boolean(process.env.AUDITOR_VIEW_KEY) },
+      demo: { wallet: Boolean(demoAdmin() && op), viewKey: Boolean(process.env.AUDITOR_VIEW_KEY), sponsor: Boolean(sponsor()) },
     });
   } catch (e) {
     return errorResponse(e);

@@ -30,7 +30,8 @@ const privacy: [string, string, "private" | "public" | "verifiable"][] = [
   ["Receipt integrity", "sha256 commitment stored on-chain", "verifiable"],
   ["Spending limits", "Stored and enforced by the contract", "public"],
   ["Recipient address", "Part of every Stellar transfer", "public"],
-  ["Amount", "Visible in the XLM transfer in this version. Confidential-token settlement is next.", "public"],
+  ["Who a sealed batch pays, and how much each", "Hidden until each person claims their link", "private"],
+  ["Amount", "Visible in the XLM transfer once money moves. Confidential-token settlement is next.", "public"],
 ];
 
 const tone = { private: "text-ok", verifiable: "text-fg", public: "text-mute" } as const;
@@ -54,6 +55,7 @@ export default function Landing() {
           <a href="#how" className="hidden rounded-md px-3 py-2 hover:text-fg sm:block">How it works</a>
           <a href="#agents" className="hidden rounded-md px-3 py-2 hover:text-fg sm:block">For agents</a>
           <a href="#privacy" className="hidden rounded-md px-3 py-2 hover:text-fg md:block">What&apos;s private</a>
+          <Link href="/docs" className="rounded-md px-3 py-2 hover:text-fg">Docs</Link>
           <Link href="/console" className="ml-1 inline-flex h-9 items-center rounded-lg bg-fg px-3.5 font-semibold text-bg hover:bg-white">
             Open the console
           </Link>
@@ -179,7 +181,7 @@ export default function Landing() {
 
       <footer className="border-t border-line">
         <div className="mx-auto flex max-w-6xl flex-col gap-3 px-4 py-8 text-sm text-dim sm:flex-row sm:items-center sm:justify-between sm:px-6">
-          <p>VeilPay, built for Stellar Hacks: Full Orbit. Testnet only.</p>
+          <p>VeilPay, built for Stellar Hacks: Full Orbit. Testnet only. <Link href="/docs" className="ml-2 hover:text-fg">Docs</Link></p>
           <a href={`${explorer}/contract/${contractId}`} target="_blank" rel="noreferrer" className="font-mono text-xs hover:text-fg">
             {contractId.slice(0, 8)}…{contractId.slice(-8)}
           </a>

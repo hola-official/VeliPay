@@ -1,6 +1,7 @@
 import { contract, Keypair, rpc, TransactionBuilder } from "@stellar/stellar-sdk";
 import { TESTNET, type NetworkConfig } from "./config.js";
 import { openReceipt, sealReceipt, type OpenedReceipt, type Receipt } from "./receipt.js";
+import { sealPayee, signClaim, type ClaimSecret, type SealedPayee, type SealedSlotData } from "./claim.js";
 
 /** Contract error codes, mirroring contracts/veilpay/src/errors.rs. */
 export const ERROR_CODES = {
@@ -18,6 +19,13 @@ export const ERROR_CODES = {
   12: "InvalidCiphertext",
   13: "InsufficientTreasury",
   14: "TooManyRecipients",
+  15: "SlotNotFound",
+  16: "AlreadyClaimed",
+  17: "InvalidClaim",
+  18: "ClaimExceedsBatch",
+  19: "BatchNotFound",
+  20: "BatchExpired",
+  21: "BatchNotExpired",
 } as const;
 export type ErrorName = (typeof ERROR_CODES)[keyof typeof ERROR_CODES];
 
@@ -40,6 +48,13 @@ export const ERROR_HINTS: Record<ErrorName, { hint: string; retryable: boolean }
   InvalidCiphertext: { hint: "A sealed receipt is empty or over 1024 bytes. Shorten the role or invoice text.", retryable: false },
   InsufficientTreasury: { hint: "The treasury cannot cover this batch. Ask the admin to deposit more XLM.", retryable: true },
   TooManyRecipients: { hint: "The allowlist holds at most 100 addresses.", retryable: false },
+  SlotNotFound: { hint: "This claim link points to a payout that does not exist on this contract. Check the link.", retryable: false },
+  AlreadyClaimed: { hint: "This payout was already claimed. Each claim link works once.", retryable: false },
+  InvalidClaim: { hint: "The amount or salt in the claim link does not match the sealed payout. The link is damaged.", retryable: false },
+  ClaimExceedsBatch: { hint: "The batch was over-committed and has no funds left for this claim. Contact the employer.", retryable: false },
+  BatchNotFound: { hint: "No sealed batch with this id.", retryable: false },
+  BatchExpired: { hint: "The claim window closed. Ask the employer to pay again.", retryable: false },
+  BatchNotExpired: { hint: "Unclaimed funds can be released only after the 30-day claim window.", retryable: true },
 };
 
 export class VeilPayError extends Error {
@@ -121,7 +136,9 @@ export type WriteMethod =
   | "revoke_operator"
   | "deposit_treasury"
   | "withdraw_treasury"
-  | "update_auditor_key";
+  | "update_auditor_key"
+  | "create_sealed_batch"
+  | "close_expired_batch";
 
 const hex = (v: unknown) => Buffer.from(v as Uint8Array).toString("hex");
 const toRecord = (r: any): AuditRecord => ({
@@ -134,6 +151,59 @@ const toRecord = (r: any): AuditRecord => ({
   timestamp: Number(r.timestamp),
   ledger: Number(r.ledger),
 });
+
+export type SealedBatch = {
+  id: number;
+  operator: string;
+  total: bigint;
+  remaining: bigint;
+  first_slot: number;
+  slot_count: number;
+  claimed_count: number;
+  auditor_key_version: number;
+  timestamp: number;
+  ledger: number;
+  expires_at: number;
+  closed: boolean;
+};
+
+export type SlotRecord = {
+  id: number;
+  batch_id: number;
+  commitment: string;
+  claim_key: string;
+  ciphertext: string;
+  claimed: boolean;
+};
+
+const toBatch = (b: any): SealedBatch => ({
+  id: Number(b.id),
+  operator: b.operator,
+  total: BigInt(b.total),
+  remaining: BigInt(b.remaining),
+  first_slot: Number(b.first_slot),
+  slot_count: Number(b.slot_count),
+  claimed_count: Number(b.claimed_count),
+  auditor_key_version: Number(b.auditor_key_version),
+  timestamp: Number(b.timestamp),
+  ledger: Number(b.ledger),
+  expires_at: Number(b.expires_at),
+  closed: Boolean(b.closed),
+});
+const toSlot = (s: any): SlotRecord => ({
+  id: Number(s.id),
+  batch_id: Number(s.batch_id),
+  commitment: hex(s.commitment),
+  claim_key: hex(s.claim_key),
+  ciphertext: hex(s.ciphertext),
+  claimed: Boolean(s.claimed),
+});
+const buf = (h: string) => Buffer.from(h, "hex");
+
+const isNetworkError = (e: unknown) =>
+  /fetch failed|ETIMEDOUT|ECONNRESET|ECONNREFUSED|ENOTFOUND|EAI_AGAIN|socket hang up|network|timeout/i.test(
+    String((e as { message?: string })?.message) + String((e as { cause?: { code?: string } })?.cause?.code ?? ""),
+  );
 
 export class VeilPayClient {
   private readonly clients = new Map<string, Promise<any>>();
@@ -161,7 +231,19 @@ export class VeilPayClient {
     return c;
   }
 
+  /** Reads are idempotent, so network failures (not contract errors) are retried. */
   private async read<T>(method: string, args: Record<string, unknown> = {}): Promise<T> {
+    for (let attempt = 1; ; attempt++) {
+      try {
+        return await this.readOnce<T>(method, args);
+      } catch (e) {
+        if (e instanceof VeilPayError || attempt >= 4 || !isNetworkError(e)) throw e;
+        await new Promise((r) => setTimeout(r, 300 * attempt));
+      }
+    }
+  }
+
+  private async readOnce<T>(method: string, args: Record<string, unknown>): Promise<T> {
     const tx = await (await this.client())[method](args);
     const result = tx.result;
     if (result?.isErr?.()) throw VeilPayError.from(tx.simulation?.error) ?? new Error(result.unwrapErr().message);
@@ -283,6 +365,85 @@ export class VeilPayClient {
       };
     });
     return batch;
+  }
+
+  // --- sealed batches and claims ---
+
+  async getReserved(): Promise<bigint> {
+    return BigInt(await this.read<bigint>("get_reserved"));
+  }
+
+  async getBatchCount(): Promise<number> {
+    return Number(await this.read("get_batch_count"));
+  }
+
+  async getSealedBatches(offset = 0, limit = 50): Promise<SealedBatch[]> {
+    const raw = await this.read<any[]>("get_sealed_batches", { offset, limit });
+    return raw.map(toBatch);
+  }
+
+  async getSealedBatch(batchId: number): Promise<SealedBatch> {
+    return toBatch(await this.read("get_sealed_batch", { batch_id: batchId }));
+  }
+
+  async getBatchSlots(batchId: number): Promise<SlotRecord[]> {
+    return (await this.read<any[]>("get_batch_slots", { batch_id: batchId })).map(toSlot);
+  }
+
+  async getSlot(slotId: number): Promise<SlotRecord> {
+    return toSlot(await this.read("get_slot", { slot_id: slotId }));
+  }
+
+  /** The 32-byte digest a claim key signs for (slot, destination), hex. */
+  async getClaimDigest(slotId: number, to: string): Promise<string> {
+    return hex(await this.read("get_claim_digest", { slot_id: slotId, to }));
+  }
+
+  /**
+   * Seals payees for a batch (see `sealPayee`) and creates it on-chain.
+   * Returns the claim secrets with their slot ids; hand each one to its payee only.
+   */
+  async createSealedBatch(signer: Signer, payees: SealedPayee[]) {
+    const { auditor_pubkey } = await this.getConfig();
+    const sealed = payees.map((p) => sealPayee(auditor_pubkey, p));
+    const total = payees.reduce((n, p) => n + p.amount, 0n);
+    const r = await this.submitSealedBatch(signer, total, sealed.map((s) => s.slot));
+    const batch = await this.getSealedBatch(r.batchId);
+    return {
+      hash: r.hash,
+      batch,
+      claims: sealed.map((s, i) => ({ slotId: batch.first_slot + i, secret: s.secret })),
+    };
+  }
+
+  /** Submits already-sealed slots (e.g. sealed in a browser that keeps the secrets). */
+  async submitSealedBatch(signer: Signer, total: bigint, slots: SealedSlotData[]) {
+    const r = await this.write<number>(signer, "create_sealed_batch", {
+      operator: signer.publicKey,
+      total,
+      slots: slots.map((s) => ({ commitment: buf(s.commitment), claim_key: buf(s.claim_key), ciphertext: buf(s.ciphertext) })),
+    });
+    return { hash: r.hash, batchId: Number(r.result) };
+  }
+
+  /**
+   * Submits a claim. `sponsor` only pays the fee: the contract authorizes the
+   * claim by the claim key's signature, not by the sponsor.
+   */
+  async submitClaim(sponsor: Signer, c: { slotId: number; to: string; amount: bigint; salt: string; signature: string }) {
+    return this.write<null>(sponsor, "claim", {
+      slot_id: c.slotId,
+      to: c.to,
+      amount: c.amount,
+      salt: buf(c.salt),
+      signature: buf(c.signature),
+    });
+  }
+
+  /** Signs and submits a claim in one step, for Node scripts holding the link. */
+  async claimWithSecret(sponsor: Signer, slotId: number, to: string, secret: ClaimSecret) {
+    const digest = await this.getClaimDigest(slotId, to);
+    return this.submitClaim(sponsor, { slotId, to, amount: BigInt(secret.amount), salt: secret.salt, signature: signClaim(secret.seed, digest) });
   }
 
   /** Encrypts each receipt to the current auditor key and pays the batch atomically. */

@@ -97,7 +97,10 @@ fn uninitialized_contract_rejects_calls() {
         client.try_deposit_treasury(&a, &1),
         Err(Ok(Error::NotInitialized))
     );
-    assert_eq!(client.try_revoke_operator(&a), Err(Ok(Error::NotInitialized)));
+    assert_eq!(
+        client.try_revoke_operator(&a),
+        Err(Ok(Error::NotInitialized))
+    );
 }
 
 // --- payouts ---
@@ -220,8 +223,7 @@ fn malformed_batches_are_rejected() {
         c.try_batch(vec![&c.env, item.clone()]),
         Err(Error::InvalidCiphertext)
     );
-    item.ciphertext =
-        Bytes::from_slice(&c.env, &std::vec![0u8; MAX_CIPHERTEXT_LEN as usize + 1]);
+    item.ciphertext = Bytes::from_slice(&c.env, &std::vec![0u8; MAX_CIPHERTEXT_LEN as usize + 1]);
     assert_eq!(
         c.try_batch(vec![&c.env, item]),
         Err(Error::InvalidCiphertext)
@@ -282,7 +284,10 @@ fn every_privileged_call_needs_a_signature() {
     let key = BytesN::from_array(&c.env, &[9; 32]);
     let batch = vec![&c.env, c.item(&c.alice, 1, 1)];
     let none = Vec::new(&c.env);
-    assert!(c.client.try_set_spend_policy(&c.operator, &1, &1, &none).is_err());
+    assert!(c
+        .client
+        .try_set_spend_policy(&c.operator, &1, &1, &none)
+        .is_err());
     assert!(c.client.try_revoke_operator(&c.operator).is_err());
     assert!(c.client.try_update_auditor_key(&key).is_err());
     assert!(c.client.try_withdraw_treasury(&c.bob, &1).is_err());
@@ -298,7 +303,12 @@ fn every_privileged_call_needs_a_signature() {
 #[test]
 fn operator_signature_cannot_perform_admin_actions() {
     let c = setup();
-    let args = (c.operator.clone(), 9999i128, 9999i128, Vec::<Address>::new(&c.env));
+    let args = (
+        c.operator.clone(),
+        9999i128,
+        9999i128,
+        Vec::<Address>::new(&c.env),
+    );
     let attempt = c
         .client
         .mock_auths(&[MockAuth {
@@ -321,7 +331,8 @@ fn invalid_policies_are_rejected() {
     let none = Vec::new(&c.env);
     for (max, cap) in [(0, 10), (-1, 10), (11, 10)] {
         assert_eq!(
-            c.client.try_set_spend_policy(&c.operator, &max, &cap, &none),
+            c.client
+                .try_set_spend_policy(&c.operator, &max, &cap, &none),
             Err(Ok(Error::InvalidPolicy))
         );
     }
@@ -370,8 +381,7 @@ fn veilpay_events_hide_amount_but_sac_settlement_does_not() {
         assert!(!filtered.events().is_empty());
         filtered.events().iter().any(|e| {
             let ContractEventBody::V0(body) = &e.body;
-            let is_amount =
-                |v: &ScVal| matches!(v, ScVal::I128(p) if p.hi == 0 && p.lo == 777);
+            let is_amount = |v: &ScVal| matches!(v, ScVal::I128(p) if p.hi == 0 && p.lo == 777);
             let in_data = match &body.data {
                 ScVal::Map(Some(m)) => m.iter().any(|kv| is_amount(&kv.val)),
                 v => is_amount(v),

@@ -1,6 +1,7 @@
 "use client";
 import { openReceipt } from "@veilpay/sdk/receipt";
-import type { AuditRecord } from "./types";
+import { openSealedSlot } from "@veilpay/sdk/claim";
+import type { AuditRecord, SealedBatch, SlotRecord } from "./types";
 
 export type Opened = AuditRecord & { amount?: string; role?: string; invoiceId?: string; error?: string };
 
@@ -22,4 +23,20 @@ export async function fetchDemoKey(): Promise<string | null> {
   const res = await fetch("/api/demo/view-key");
   if (!res.ok) return null;
   return (await res.json()).viewKey ?? null;
+}
+
+export type OpenedSlot = SlotRecord & { payee?: string; amount?: string; role?: string; invoiceId?: string; timestamp?: number; error?: string };
+
+/** Opens every sealed slot and checks each against its claim commitment. */
+export function openSealed(viewKey: string, batches: SealedBatch[]): OpenedSlot[] {
+  return batches.flatMap((b) =>
+    b.slots.map((s) => {
+      try {
+        const r = openSealedSlot(viewKey.trim(), s);
+        return { ...s, payee: r.payee, amount: r.amount, role: r.role, invoiceId: r.invoiceId, timestamp: r.timestamp };
+      } catch (e) {
+        return { ...s, timestamp: b.timestamp, error: (e as Error).message };
+      }
+    }),
+  );
 }

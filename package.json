@@ -2,12 +2,17 @@
   "name": "veilpay",
   "private": true,
   "type": "module",
-  "workspaces": ["packages/sdk", "packages/mcp-server", "apps/web"],
+  "workspaces": [
+    "packages/sdk",
+    "packages/mcp-server",
+    "apps/web"
+  ],
   "scripts": {
     "build": "npm run build -w @veilpay/sdk && npm run build -w @veilpay/mcp-server && npm run build -w @veilpay/web",
     "dev": "npm run build -w @veilpay/sdk && npm run dev -w @veilpay/web",
     "test": "npm test -w @veilpay/sdk",
     "demo:agent": "npm run build -w @veilpay/sdk && npm run demo -w @veilpay/mcp-server",
-    "deploy:testnet": "node scripts/deploy-testnet.mjs"
+    "deploy:testnet": "node scripts/deploy-testnet.mjs",
+    "demo:sealed": "npm run build -w @veilpay/sdk && node scripts/sealed-demo.mjs"
   }
 }

@@ -22,7 +22,9 @@ app and the MCP server read it over Soroban RPC on every request.
 | Role | Holds | Can do |
 |---|---|---|
 | Admin | Admin key | Initialize, set or reinstate a policy, revoke an operator, deposit and withdraw treasury, rotate the auditor key |
-| Operator (a clerk or an AI agent) | Operator key | Pay recipients, within its policy only |
+| Operator (a clerk or an AI agent) | Operator key | Pay recipients or create sealed batches, within its policy only |
+| Payee of a sealed batch | A claim link (one-time ed25519 key, amount, salt) | Claim that one slot to any address, once, within 30 days |
+| Sponsor | Sponsor key (fees only, no treasury rights) | Submit claims and create sponsored recipient accounts |
 | Auditor | X25519 view key (off-chain) | Decrypt receipts and verify them against on-chain commitments |
 | Anyone | Nothing | Read records: recipient, commitment, ciphertext, time |
 
@@ -102,6 +104,26 @@ against the public commitment. The same code (`@veilpay/sdk/receipt`, built on
 | Demo wallet | Server route `/api/demo` | Repo-root `.env`, TESTNET ONLY, never sent to the browser |
 | Freighter | The user's extension | Browser extension. `/api/tx` builds the unsigned XDR, Freighter signs, `/api/tx` submits |
 | Auditor | Nobody, decryption only | The view key stays in the page; `/api/demo/view-key` serves the demo key only |
+| Sealed batch | Demo wallet or Freighter (operator) | The browser seals each payee and keeps the claim secrets; only commitments, claim public keys and ciphertexts reach the server |
+| Claim | The claim key, in the claimer's browser | The digest is computed locally; `/api/claim` relays the signature with the sponsor key from `.env` |
+| Passkey account | Passkey-derived key + sponsor | `/api/claim` builds a 3-op sponsored-create transaction, the browser checks and signs it, the server verifies that exact shape before co-signing |
+
+## Sealed batches, end to end
+
+```text
+employer browser                       contract                          payee browser
+----------------                       --------                          -------------
+per payee: salt, claim key  ──►  create_sealed_batch(total, slots)
+commitment = H(amount‖salt)      check caps on total, balance−reserved ≥ total
+receipt sealed to auditor        reserved += total, store slots
+claim link (secret in #)  ─────────────── sent privately ──────────────►  open /claim#…
+                                                                          check link vs commitment
+                                                                          passkey → G-address
+                                 ◄── sponsor: create account (0 XLM, sponsored reserve)
+                                 ◄── sponsor submits claim(slot, to, amount, salt, sig)
+                                 verify commitment + ed25519(sig, H(contract‖slot‖to))
+                                 remaining −= amount, reserved −= amount, transfer
+```
 
 ---
 
@@ -116,6 +138,12 @@ against the public commitment. The same code (`@veilpay/sdk/receipt`, built on
 | Auditor key rotated | New receipts use the new key; old ones still open with the old key | Each record stores `auditor_key_version` |
 | Wrong view key | "This key opens none of these receipts" | AES-GCM authentication fails closed; no garbage amounts are shown |
 | Tampered ciphertext or commitment | That row fails verification | Plaintext is re-hashed and compared to the on-chain commitment |
+| Claim link reused | `AlreadyClaimed (#16)` | The slot is marked claimed before the transfer |
+| Claim redirected by a relayer or a copied transaction | The signature check traps | The destination is inside the signed digest |
+| Edited amount in a link | `InvalidClaim (#17)` | The commitment binds amount and salt |
+| Slots promise more than the batch total | `ClaimExceedsBatch (#18)` for the overflow | `remaining` never goes below zero, so a batch never pays more than it reserved |
+| Link never claimed | After 30 days, `BatchExpired (#20)`; admin calls `close_expired_batch` | Funds stay reserved until released, never lost |
+| Admin tries to withdraw reserved funds | `InsufficientTreasury (#13)` | Withdrawals and payouts use `balance − reserved` |
 
 ---
 
@@ -128,6 +156,10 @@ against the public commitment. The same code (`@veilpay/sdk/receipt`, built on
 | Recipient address | Yes |
 | Amount | **Yes, in this version.** It is a call argument and appears in the XLM SAC `transfer` event. The test `veilpay_events_hide_amount_but_sac_settlement_does_not` proves it. |
 | Spending limits | Yes, by design: everyone can see what an operator is allowed to do |
+| Sealed batch: total, operator, slot count | Yes |
+| Sealed batch: who is paid, and each amount | No, until claimed |
+| Claimed slot: amount, destination, which batch | **Yes**, in the claim's transfer. No name, role or invoice. |
+| Which slot a claimer used | Yes today. Hiding it needs a ZK nullifier scheme (next milestone). |
 
 Hiding amounts needs confidential-token settlement (OpenZeppelin
 `stellar-confidential`). Its spender allowances map directly onto VeilPay's

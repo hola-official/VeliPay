@@ -7,6 +7,17 @@
 //! public transaction argument and the SAC's `transfer` event publishes it too.
 //! What is encrypted is the receipt (role, invoice, memo, salt). Hiding amounts
 //! needs a confidential token as the settlement layer; see `CLAUDE.md`.
+//!
+//! # Sealed batches and claim links
+//!
+//! `create_sealed_batch` pays people without naming them or their amounts:
+//! each slot holds a commitment to (amount, salt) and a one-time claim key.
+//! Only the batch total is public and checked against the operator's caps.
+//! The total is moved into `Reserved`, and the contract never lets
+//! `Reserved` exceed the treasury, so every outstanding claim is always
+//! funded. `claim` needs no account authorization: the claim key's signature
+//! over (slot, destination) authorizes it, so a sponsor can pay the fee. On
+//! claim, the amount and destination become public (SAC transfer).
 
 mod errors;
 mod events;
@@ -15,11 +26,17 @@ mod types;
 
 #[cfg(test)]
 mod test;
+#[cfg(test)]
+mod test_sealed;
 
 pub use errors::Error;
-pub use types::{AuditRecord, Config, PayoutItem, SpendBucket, SpendPolicy};
+pub use types::{
+    AuditRecord, Config, PayoutItem, SealedBatch, SealedSlot, SlotRecord, SpendBucket, SpendPolicy,
+};
 
-use soroban_sdk::{contract, contractimpl, token::TokenClient, Address, BytesN, Env, Vec};
+use soroban_sdk::{
+    contract, contractimpl, token::TokenClient, xdr::ToXdr, Address, Bytes, BytesN, Env, Vec,
+};
 
 pub const MAX_BATCH: u32 = 20;
 pub const MAX_ALLOWED_RECIPIENTS: u32 = 100;
@@ -27,6 +44,9 @@ pub const MAX_CIPHERTEXT_LEN: u32 = 1024;
 pub const MAX_PAGE: u32 = 50;
 const SECS_PER_HOUR: u64 = 3600;
 const WINDOW_HOURS: u64 = 24;
+/// How long a claim link stays valid before the admin may release the funds.
+pub const CLAIM_WINDOW_SECS: u64 = 30 * 24 * 3600;
+const CLAIM_DOMAIN: &[u8] = b"veilpay-claim-v1";
 
 #[contract]
 pub struct VeilPay;
@@ -119,7 +139,8 @@ impl VeilPay {
         }
         let token = TokenClient::new(&env, &config.token);
         let treasury = env.current_contract_address();
-        if token.balance(&treasury) < amount {
+        // Funds reserved for unclaimed sealed payouts cannot be withdrawn.
+        if token.balance(&treasury) - storage::reserved(&env) < amount {
             return Err(Error::InsufficientTreasury);
         }
         token.transfer(&treasury, &to, &amount);
@@ -173,7 +194,7 @@ impl VeilPay {
 
         let token = TokenClient::new(&env, &config.token);
         let treasury = env.current_contract_address();
-        if token.balance(&treasury) < total {
+        if token.balance(&treasury) - storage::reserved(&env) < total {
             return Err(Error::InsufficientTreasury);
         }
 
@@ -226,6 +247,185 @@ impl VeilPay {
     }
 
     /// Rotate the auditor key. Existing records stay readable by the old key only.
+    /// Pay up to 20 people without naming them on-chain. Returns the batch id.
+    /// Only `total` is public; each slot's amount is hidden in its commitment.
+    pub fn create_sealed_batch(
+        env: Env,
+        operator: Address,
+        total: i128,
+        slots: Vec<SealedSlot>,
+    ) -> Result<u32, Error> {
+        let config = storage::get_config(&env)?;
+        operator.require_auth();
+
+        let policy = storage::get_policy(&env, &operator)?;
+        if !policy.active {
+            return Err(Error::OperatorRevoked);
+        }
+        if slots.is_empty() {
+            return Err(Error::EmptyBatch);
+        }
+        if slots.len() > MAX_BATCH {
+            return Err(Error::BatchTooLarge);
+        }
+        if total <= 0 {
+            return Err(Error::InvalidAmount);
+        }
+        for slot in slots.iter() {
+            if slot.ciphertext.is_empty() || slot.ciphertext.len() > MAX_CIPHERTEXT_LEN {
+                return Err(Error::InvalidCiphertext);
+            }
+        }
+        if total > policy.max_per_tx {
+            return Err(Error::ExceedsMaxPerTx);
+        }
+        let (buckets, spent) = Self::live_spend(&env, &operator);
+        if total > policy.daily_cap.saturating_sub(spent) {
+            return Err(Error::ExceedsDailyCap);
+        }
+        let reserved = storage::reserved(&env);
+        let balance =
+            TokenClient::new(&env, &config.token).balance(&env.current_contract_address());
+        if balance - reserved < total {
+            return Err(Error::InsufficientTreasury);
+        }
+
+        Self::add_spend(&env, &operator, buckets, total);
+        storage::set_reserved(&env, reserved + total);
+
+        let id = storage::batch_count(&env);
+        let first_slot = storage::slot_count(&env);
+        for (i, slot) in slots.iter().enumerate() {
+            storage::set_slot(
+                &env,
+                &SlotRecord {
+                    id: first_slot + i as u32,
+                    batch_id: id,
+                    commitment: slot.commitment,
+                    claim_key: slot.claim_key,
+                    ciphertext: slot.ciphertext,
+                    claimed: false,
+                },
+            );
+        }
+        let now = env.ledger().timestamp();
+        storage::set_batch(
+            &env,
+            &SealedBatch {
+                id,
+                operator: operator.clone(),
+                total,
+                remaining: total,
+                first_slot,
+                slot_count: slots.len(),
+                claimed_count: 0,
+                auditor_key_version: config.auditor_key_version,
+                timestamp: now,
+                ledger: env.ledger().sequence(),
+                expires_at: now + CLAIM_WINDOW_SECS,
+                closed: false,
+            },
+        );
+        storage::set_batch_count(&env, id + 1);
+        storage::set_slot_count(&env, first_slot + slots.len());
+        storage::extend_policy(&env, &operator);
+        storage::extend_instance(&env);
+
+        events::SealedBatchCreated {
+            operator,
+            batch_id: id,
+            total,
+            slots: slots.len(),
+        }
+        .publish(&env);
+        Ok(id)
+    }
+
+    /// Claim one sealed slot. Needs no account signature, so anyone (a fee
+    /// sponsor) can submit it. Authorization is the claim key's ed25519
+    /// signature over `get_claim_digest(slot_id, to)`, which binds the
+    /// destination: a copied claim cannot be redirected.
+    pub fn claim(
+        env: Env,
+        slot_id: u32,
+        to: Address,
+        amount: i128,
+        salt: BytesN<32>,
+        signature: BytesN<64>,
+    ) -> Result<(), Error> {
+        let config = storage::get_config(&env)?;
+        let mut slot = storage::get_slot(&env, slot_id).ok_or(Error::SlotNotFound)?;
+        if slot.claimed {
+            return Err(Error::AlreadyClaimed);
+        }
+        let mut batch = storage::get_batch(&env, slot.batch_id).ok_or(Error::BatchNotFound)?;
+        if batch.closed || env.ledger().timestamp() > batch.expires_at {
+            return Err(Error::BatchExpired);
+        }
+        if amount <= 0 {
+            return Err(Error::InvalidAmount);
+        }
+        if Self::claim_commitment(&env, amount, &salt) != slot.commitment {
+            return Err(Error::InvalidClaim);
+        }
+        let digest: Bytes = Self::get_claim_digest(env.clone(), slot_id, to.clone()).into();
+        // Traps on a bad signature.
+        env.crypto()
+            .ed25519_verify(&slot.claim_key, &digest, &signature);
+        if amount > batch.remaining {
+            return Err(Error::ClaimExceedsBatch);
+        }
+
+        // Effects before interactions.
+        slot.claimed = true;
+        storage::set_slot(&env, &slot);
+        batch.remaining -= amount;
+        batch.claimed_count += 1;
+        storage::set_batch(&env, &batch);
+        storage::set_reserved(&env, storage::reserved(&env) - amount);
+        storage::extend_instance(&env);
+
+        TokenClient::new(&env, &config.token).transfer(
+            &env.current_contract_address(),
+            &to,
+            &amount,
+        );
+        events::SlotClaimed {
+            batch_id: batch.id,
+            slot_id,
+        }
+        .publish(&env);
+        Ok(())
+    }
+
+    /// The 32 bytes a claim key signs: sha256(domain || contract || slot || to).
+    pub fn get_claim_digest(env: Env, slot_id: u32, to: Address) -> BytesN<32> {
+        let mut msg = Bytes::from_slice(&env, CLAIM_DOMAIN);
+        msg.append(&env.current_contract_address().to_xdr(&env));
+        msg.extend_from_array(&slot_id.to_be_bytes());
+        msg.append(&to.to_xdr(&env));
+        env.crypto().sha256(&msg).to_bytes()
+    }
+
+    /// After the claim window, return a batch's unclaimed funds to the free treasury.
+    pub fn close_expired_batch(env: Env, batch_id: u32) -> Result<i128, Error> {
+        Self::require_admin(&env)?;
+        let mut batch = storage::get_batch(&env, batch_id).ok_or(Error::BatchNotFound)?;
+        if batch.closed {
+            return Ok(0);
+        }
+        if env.ledger().timestamp() <= batch.expires_at {
+            return Err(Error::BatchNotExpired);
+        }
+        let released = batch.remaining;
+        batch.remaining = 0;
+        batch.closed = true;
+        storage::set_batch(&env, &batch);
+        storage::set_reserved(&env, storage::reserved(&env) - released);
+        events::BatchClosed { batch_id, released }.publish(&env);
+        Ok(released)
+    }
+
     pub fn update_auditor_key(env: Env, new_auditor_pubkey: BytesN<32>) -> Result<(), Error> {
         let mut config = Self::require_admin(&env)?;
         config.auditor_pubkey = new_auditor_pubkey;
@@ -273,9 +473,73 @@ impl VeilPay {
         let (_, spent) = Self::live_spend(&env, &operator);
         Ok(policy.daily_cap.saturating_sub(spent).max(0))
     }
+
+    /// Total owed to unclaimed sealed slots. The treasury always covers it.
+    pub fn get_reserved(env: Env) -> i128 {
+        storage::reserved(&env)
+    }
+
+    pub fn get_batch_count(env: Env) -> u32 {
+        storage::batch_count(&env)
+    }
+
+    pub fn get_sealed_batch(env: Env, batch_id: u32) -> Result<SealedBatch, Error> {
+        storage::get_batch(&env, batch_id).ok_or(Error::BatchNotFound)
+    }
+
+    pub fn get_sealed_batches(env: Env, offset: u32, limit: u32) -> Vec<SealedBatch> {
+        let mut out = Vec::new(&env);
+        let end = storage::batch_count(&env).min(offset.saturating_add(limit.min(MAX_PAGE)));
+        for id in offset..end {
+            if let Some(b) = storage::get_batch(&env, id) {
+                out.push_back(b);
+            }
+        }
+        out
+    }
+
+    pub fn get_slot(env: Env, slot_id: u32) -> Result<SlotRecord, Error> {
+        storage::get_slot(&env, slot_id).ok_or(Error::SlotNotFound)
+    }
+
+    pub fn get_batch_slots(env: Env, batch_id: u32) -> Result<Vec<SlotRecord>, Error> {
+        let batch = storage::get_batch(&env, batch_id).ok_or(Error::BatchNotFound)?;
+        let mut out = Vec::new(&env);
+        for id in batch.first_slot..batch.first_slot + batch.slot_count {
+            if let Some(s) = storage::get_slot(&env, id) {
+                out.push_back(s);
+            }
+        }
+        Ok(out)
+    }
 }
 
 impl VeilPay {
+    fn claim_commitment(env: &Env, amount: i128, salt: &BytesN<32>) -> BytesN<32> {
+        let mut pre = Bytes::from_slice(env, CLAIM_DOMAIN);
+        pre.extend_from_array(&amount.to_be_bytes());
+        pre.append(&Bytes::from(salt.clone()));
+        env.crypto().sha256(&pre).to_bytes()
+    }
+
+    fn add_spend(env: &Env, operator: &Address, mut buckets: Vec<SpendBucket>, total: i128) {
+        let hour = env.ledger().timestamp() / SECS_PER_HOUR;
+        match buckets.last() {
+            Some(last) if last.hour == hour => buckets.set(
+                buckets.len() - 1,
+                SpendBucket {
+                    hour,
+                    amount: last.amount + total,
+                },
+            ),
+            _ => buckets.push_back(SpendBucket {
+                hour,
+                amount: total,
+            }),
+        }
+        storage::set_spend(env, operator, &buckets);
+    }
+
     fn require_admin(env: &Env) -> Result<Config, Error> {
         let config = storage::get_config(env)?;
         config.admin.require_auth();

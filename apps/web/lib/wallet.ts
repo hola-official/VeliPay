@@ -17,7 +17,7 @@ async function post(url: string, body: unknown) {
 }
 
 /** Runs an action against the live contract, signed by the demo wallet or by Freighter. */
-export async function runAction(wallet: Wallet, body: Record<string, unknown>): Promise<{ hash: string }> {
+export async function runAction(wallet: Wallet, body: Record<string, unknown>): Promise<{ hash: string; result?: string | null }> {
   if (wallet.mode === "demo") return post("/api/demo", body);
   const { xdr } = await post("/api/tx", { step: "build", source: wallet.address, ...body });
   const { signTransaction } = await import("@stellar/freighter-api");

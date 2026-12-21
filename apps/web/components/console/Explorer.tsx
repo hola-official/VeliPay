@@ -1,20 +1,64 @@
 "use client";
-import { short, when } from "@/lib/format";
+import { fmtXlm, short, when, xlmFromStroops } from "@/lib/format";
 import type { AppState } from "@/lib/types";
 import { ExtLink, Panel, Veil } from "../ui";
 
 export function Explorer({ state }: { state: AppState }) {
-  const { records, explorerUrl } = state;
+  const { records, explorerUrl, sealed } = state;
+  const treasury = Number(state.treasuryXlm);
+  const reserved = Number(state.reservedXlm);
   return (
     <div className="space-y-6">
       <div className="rounded-2xl border border-mask/30 bg-mask/5 px-5 py-4 text-sm leading-relaxed text-amber-100/90">
         <p className="font-medium text-mask">What a stranger sees</p>
         <p className="mt-1">
           The VeilPay contract stores a commitment and a sealed receipt for each payout, never the role, invoice or amount.
-          In this version the payout settles in public XLM, so the transfer amount is still visible on Stellar Expert.
-          Confidential-token settlement is the next milestone.
+          Named payouts settle in public XLM, so their amounts are visible on Stellar Expert. Sealed batches show one total;
+          each amount and receiving address appear only when that link is claimed. Confidential-token settlement is the next milestone.
         </p>
       </div>
+      <Panel title="Solvency" description="The contract never reserves more than it holds, so every unclaimed link is funded.">
+        <div className="h-2.5 overflow-hidden rounded-full bg-raised" role="img" aria-label={`${fmtXlm(state.reservedXlm)} of ${fmtXlm(state.treasuryXlm)} XLM reserved`}>
+          <div className="h-full rounded-full bg-fg/70" style={{ width: `${treasury ? Math.min(100, (reserved / treasury) * 100) : 0}%` }} />
+        </div>
+        <dl className="mt-3 grid grid-cols-3 gap-3 text-sm">
+          <div><dt className="text-[13px] text-mute">Treasury</dt><dd className="tnum font-mono text-fg">{fmtXlm(state.treasuryXlm)} XLM</dd></div>
+          <div><dt className="text-[13px] text-mute">Reserved for claims</dt><dd className="tnum font-mono text-fg">{fmtXlm(state.reservedXlm)} XLM</dd></div>
+          <div><dt className="text-[13px] text-mute">Free</dt><dd className="tnum font-mono text-fg">{fmtXlm(String(Math.max(0, treasury - reserved)))} XLM</dd></div>
+        </dl>
+      </Panel>
+
+      <Panel title="Sealed batches" description="One public total per batch. Who is paid, and how much each, stays sealed until a link is claimed.">
+        {sealed.length === 0 ? (
+          <p className="py-6 text-center text-mute">No sealed batches yet. Create one from Payouts.</p>
+        ) : (
+          <ul className="-my-2 divide-y divide-line">
+            {sealed.map((b) => (
+              <li key={b.id} className="py-4">
+                <div className="flex flex-wrap items-baseline justify-between gap-2">
+                  <p className="text-sm text-fg">
+                    <span className="font-mono text-dim">#{b.id}</span> <span className="tnum ml-2 font-mono">{xlmFromStroops(b.total)} XLM</span>
+                    <span className="ml-2 text-mute">to {b.slot_count} {b.slot_count > 1 ? "people" : "person"}</span>
+                  </p>
+                  <p className="text-xs text-dim">
+                    {when(b.timestamp)} · {b.claimed_count}/{b.slot_count} claimed · {xlmFromStroops(b.remaining)} XLM unclaimed
+                    {b.closed ? " · closed" : ` · expires ${when(b.expires_at)}`}
+                  </p>
+                </div>
+                <div className="mt-2.5 flex flex-wrap gap-2">
+                  {b.slots.map((sl) => (
+                    <span key={sl.id} className="inline-flex items-center gap-2">
+                      <Veil commitment={sl.commitment} />
+                      <span className={`text-xs ${sl.claimed ? "text-fg" : "text-dim"}`}>{sl.claimed ? "claimed" : "open"}</span>
+                    </span>
+                  ))}
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Panel>
+
       <Panel title="Public ledger" description={`${records.length} payouts recorded by the contract`}>
         <div className="-mx-5 -my-5 overflow-x-auto">
           <table className="w-full min-w-[640px] text-left text-sm">

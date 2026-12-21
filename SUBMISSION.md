@@ -13,7 +13,7 @@ Teams want to let a payroll clerk or an AI agent pay contractors from a shared t
 - **One-click judging.** The web app has a pre-funded Testnet demo wallet (signed server-side, keys never reach the browser) as well as Freighter.
 
 ## What's live
-- Contract on Testnet: `CDNDJAOOLDA3CT6FUJZGXQ5TJTOERXZJ5IPDHZXLBIWFKZEOE644TDJJ`, with deploy, payout, revoke and agent transactions in [DEPLOYMENTS.md](DEPLOYMENTS.md).
+- Contract on Testnet: `CC443TA67GAEA5MASCIMCP2SVRB2RJCAHPM25CJUD4NSPG3RFUTDHKEL`, with deploy, payout, revoke and agent transactions in [DEPLOYMENTS.md](DEPLOYMENTS.md).
 - 19 contract tests, SDK tests, CI on every push.
 
 ## Honest scope

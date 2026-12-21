@@ -59,10 +59,10 @@ export function auditorPublicKey(viewKey: string): string {
   return bytesToHex(x25519.getPublicKey(toBytes(viewKey)));
 }
 
-export function sealReceipt(auditorPubKey: string | Uint8Array, receipt: Receipt): SealedReceipt {
+/** Encrypts bytes to the auditor key: ephPub(32) || nonce(12) || tag(16) || ct. */
+export function encryptToAuditor(auditorPubKey: string | Uint8Array, plain: Uint8Array): Uint8Array {
   const auditorPub = toBytes(auditorPubKey);
   if (auditorPub.length !== 32) throw new ReceiptError("auditor public key must be 32 bytes");
-  const plain = utf8ToBytes(JSON.stringify({ ...receipt, salt: bytesToHex(randomBytes(16)) }));
   const ephSk = randomBytes(32);
   const eph = x25519.getPublicKey(ephSk);
   const nonce = randomBytes(12);
@@ -70,9 +70,31 @@ export function sealReceipt(auditorPubKey: string | Uint8Array, receipt: Receipt
   const sealed = gcm(key, nonce).encrypt(plain); // ct || tag
   const ct = sealed.subarray(0, sealed.length - 16);
   const tag = sealed.subarray(sealed.length - 16);
+  return concat(eph, nonce, tag, ct);
+}
+
+/** Decrypts bytes sealed with `encryptToAuditor`. Fails closed on a wrong key. */
+export function decryptFromAuditor(viewKey: string | Uint8Array, ciphertext: string | Uint8Array): Uint8Array {
+  const sk = toBytes(viewKey);
+  const b = toBytes(ciphertext);
+  if (b.length < 61) throw new ReceiptError("ciphertext too short");
+  const eph = b.subarray(0, 32);
+  const nonce = b.subarray(32, 44);
+  const tag = b.subarray(44, 60);
+  const ct = b.subarray(60);
+  const key = deriveKey(x25519.getSharedSecret(sk, eph), eph, x25519.getPublicKey(sk));
+  try {
+    return gcm(key, nonce).decrypt(concat(ct, tag));
+  } catch {
+    throw new ReceiptError("cannot decrypt: wrong view key or corrupted ciphertext");
+  }
+}
+
+export function sealReceipt(auditorPubKey: string | Uint8Array, receipt: Receipt): SealedReceipt {
+  const plain = utf8ToBytes(JSON.stringify({ ...receipt, salt: bytesToHex(randomBytes(16)) }));
   return {
     commitment: bytesToHex(sha256(plain)),
-    ciphertext: bytesToHex(concat(eph, nonce, tag, ct)),
+    ciphertext: bytesToHex(encryptToAuditor(auditorPubKey, plain)),
   };
 }
 
@@ -81,20 +103,7 @@ export function openReceipt(
   viewKey: string | Uint8Array,
   record: { ciphertext: string | Uint8Array; commitment: string | Uint8Array },
 ): OpenedReceipt {
-  const sk = toBytes(viewKey);
-  const b = toBytes(record.ciphertext);
-  if (b.length < 61) throw new ReceiptError("ciphertext too short");
-  const eph = b.subarray(0, 32);
-  const nonce = b.subarray(32, 44);
-  const tag = b.subarray(44, 60);
-  const ct = b.subarray(60);
-  const key = deriveKey(x25519.getSharedSecret(sk, eph), eph, x25519.getPublicKey(sk));
-  let plain: Uint8Array;
-  try {
-    plain = gcm(key, nonce).decrypt(concat(ct, tag));
-  } catch {
-    throw new ReceiptError("cannot decrypt: wrong view key or corrupted ciphertext");
-  }
+  const plain = decryptFromAuditor(viewKey, record.ciphertext);
   if (bytesToHex(sha256(plain)) !== bytesToHex(toBytes(record.commitment))) {
     throw new ReceiptError("receipt does not match its on-chain commitment");
   }

@@ -42,9 +42,9 @@ export function Overview({ state, wallet, refresh, go }: { state: AppState; wall
   return (
     <div className="space-y-6">
       <section className="grid grid-cols-2 gap-px overflow-hidden rounded-2xl border border-line bg-line lg:grid-cols-4 [&>*]:bg-card">
-        <Figure label="Treasury" value={fmtXlm(state.treasuryXlm)} unit="XLM" sub="Held by the contract" />
+        <Figure label="Treasury" value={fmtXlm(state.treasuryXlm)} unit="XLM" sub={Number(state.reservedXlm) > 0 ? `${fmtXlm(state.reservedXlm)} reserved for claim links` : "Held by the contract"} />
         <Figure label="Agent can still spend" value={fmtXlm(operator.remainingXlm)} unit="XLM" sub="In the rolling 24 hours" />
-        <Figure label="Payouts recorded" value={String(state.records.length)} sub="Each with a sealed receipt" />
+        <Figure label="Payouts recorded" value={String(state.records.length + state.sealed.reduce((n, b) => n + b.slot_count, 0))} sub={state.sealed.length ? `Including ${state.sealed.reduce((n, b) => n + b.slot_count, 0)} sealed` : "Each with a sealed receipt"} />
         <div className="min-w-0 px-5 py-5">
           <p className="text-[13px] text-mute">Agent operator</p>
           <div className="mt-2.5">

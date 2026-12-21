@@ -58,3 +58,48 @@ pub struct SpendBucket {
     pub hour: u64,
     pub amount: i128,
 }
+
+/// One payee in a sealed batch. The recipient is not named: whoever holds the
+/// claim key's secret (the claim link) chooses where the money goes.
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct SealedSlot {
+    /// sha256("veilpay-claim-v1" || amount as 16-byte big-endian || salt(32)).
+    pub commitment: BytesN<32>,
+    /// One-time ed25519 public key. Its secret lives only in the claim link.
+    pub claim_key: BytesN<32>,
+    /// Receipt (amount, salt, role, invoice, payee label) sealed to the auditor.
+    pub ciphertext: Bytes,
+}
+
+/// A batch of sealed payouts. Only the total is public.
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct SealedBatch {
+    pub id: u32,
+    pub operator: Address,
+    pub total: i128,
+    /// Not yet claimed. Claims can never take a batch below zero, so a batch
+    /// can never pay out more than its public total.
+    pub remaining: i128,
+    pub first_slot: u32,
+    pub slot_count: u32,
+    pub claimed_count: u32,
+    pub auditor_key_version: u32,
+    pub timestamp: u64,
+    pub ledger: u32,
+    /// After this time unclaimed funds can be released back to the treasury.
+    pub expires_at: u64,
+    pub closed: bool,
+}
+
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct SlotRecord {
+    pub id: u32,
+    pub batch_id: u32,
+    pub commitment: BytesN<32>,
+    pub claim_key: BytesN<32>,
+    pub ciphertext: Bytes,
+    pub claimed: bool,
+}

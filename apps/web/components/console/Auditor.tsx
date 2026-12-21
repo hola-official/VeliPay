@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { fetchDemoKey, isViewKey, openAll, type Opened } from "@/lib/audit";
+import { fetchDemoKey, isViewKey, openAll, openSealed, type Opened, type OpenedSlot } from "@/lib/audit";
 import { short, when, xlmFromStroops } from "@/lib/format";
 import type { AppState } from "@/lib/types";
 import { Button, inputCls, Panel, Veil } from "../ui";
@@ -8,6 +8,7 @@ import { Button, inputCls, Panel, Veil } from "../ui";
 export function Auditor({ state }: { state: AppState }) {
   const [key, setKey] = useState("");
   const [rows, setRows] = useState<Opened[] | null>(null);
+  const [slots, setSlots] = useState<OpenedSlot[]>([]);
   const [done, setDone] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const nameOf = (a: string) => state.contractors.find((c) => c.address === a)?.name;
@@ -17,7 +18,9 @@ export function Auditor({ state }: { state: AppState }) {
     if (!isViewKey(viewKey)) return setError("A view key is 64 hexadecimal characters. Check for a missing or extra character.");
     // Decryption runs here in the browser; the key is never sent anywhere.
     const out = openAll(viewKey, state.records);
-    if (out.every((r) => r.error)) return setError("This key opens none of these receipts. It may belong to an older auditor key version.");
+    const sealed = openSealed(viewKey, state.sealed);
+    setSlots(sealed);
+    if (out.every((r) => r.error) && !sealed.some((s) => s.amount)) return setError("This key opens none of these receipts. It may belong to an older auditor key version.");
     setDone(false);
     setRows(out);
     setTimeout(() => setDone(true), 1100 + out.length * 110);
@@ -50,9 +53,12 @@ export function Auditor({ state }: { state: AppState }) {
 
   function exportCsv() {
     const lines = [
-      "record_id,date_utc,recipient,role,invoice_id,amount_xlm,commitment,verified",
+      "record_id,date_utc,recipient,role,invoice_id,amount_xlm,commitment,verified,claimed",
       ...(rows ?? []).filter((r) => r.amount).map((r) =>
-        [r.id, new Date(r.timestamp * 1000).toISOString(), r.recipient, JSON.stringify(r.role), JSON.stringify(r.invoiceId), xlmFromStroops(r.amount!).replace(/,/g, ""), r.commitment, "true"].join(","),
+        [r.id, new Date(r.timestamp * 1000).toISOString(), r.recipient, JSON.stringify(r.role), JSON.stringify(r.invoiceId), xlmFromStroops(r.amount!).replace(/,/g, ""), r.commitment, "true", "true"].join(","),
+      ),
+      ...slots.filter((s) => s.amount).map((s) =>
+        [`slot-${s.id}`, new Date(s.timestamp! * 1000).toISOString(), JSON.stringify(s.payee), JSON.stringify(s.role), JSON.stringify(s.invoiceId), xlmFromStroops(s.amount!).replace(/,/g, ""), s.commitment, "true", String(s.claimed)].join(","),
       ),
     ];
     const url = URL.createObjectURL(new Blob([lines.join("\n")], { type: "text/csv" }));
@@ -135,6 +141,8 @@ export function Auditor({ state }: { state: AppState }) {
             </table>
           </div>
 
+          {done && slots.length > 0 && <SealedLedger slots={slots} />}
+
           {done && (
             <div className="settle mt-5 grid gap-px overflow-hidden rounded-xl border border-line bg-line sm:grid-cols-3">
               {totals.map(([addr, v]) => (
@@ -151,6 +159,39 @@ export function Auditor({ state }: { state: AppState }) {
           )}
         </Panel>
       )}
+    </div>
+  );
+}
+
+function SealedLedger({ slots }: { slots: OpenedSlot[] }) {
+  return (
+    <div className="settle mt-6">
+      <h3 className="text-[15px] font-semibold text-fg">Sealed payouts</h3>
+      <p className="mt-0.5 text-sm text-mute">Paid by claim link. The payee is known only to you; the chain shows a commitment until the link is claimed.</p>
+      <div className="-mx-5 mt-3 overflow-x-auto">
+        <table className="w-full min-w-[680px] text-left text-sm">
+          <thead className="text-[13px] text-mute">
+            <tr className="border-y border-line">
+              <th scope="col" className="py-3 pr-3 pl-5 font-medium">Slot</th>
+              <th scope="col" className="pr-3 font-medium">Payee</th>
+              <th scope="col" className="pr-3 font-medium">Role and invoice</th>
+              <th scope="col" className="pr-3 font-medium">Amount</th>
+              <th scope="col" className="pr-5 font-medium">Status</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-line">
+            {slots.map((s) => (
+              <tr key={s.id}>
+                <td className="py-3 pr-3 pl-5 font-mono text-dim">#{s.id} <span className="text-xs">b{s.batch_id}</span></td>
+                <td className="pr-3 text-fg">{s.payee ?? <span className="text-dim">Not for this key</span>}</td>
+                <td className="pr-3">{s.role && <><span className="text-fg">{s.role}</span> <span className="font-mono text-xs text-mute">{s.invoiceId}</span></>}</td>
+                <td className="pr-3"><Veil commitment={s.commitment} plain={s.amount ? `${xlmFromStroops(s.amount)} XLM` : undefined} label={false} /></td>
+                <td className="pr-5 text-xs">{s.claimed ? <span className="text-fg">Claimed</span> : <span className="text-mute">Waiting for claim</span>}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 }

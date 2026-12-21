@@ -4,6 +4,7 @@ import { fmtXlm, short } from "@/lib/format";
 import type { AppState, Wallet } from "@/lib/types";
 import { useAction } from "@/lib/useAction";
 import { Button, inputCls, NoticeBar, Panel } from "../ui";
+import { SealedPayouts } from "./SealedPayouts";
 
 type Row = { recipient: string; amountXlm: string; role: string; invoiceId: string };
 
@@ -18,7 +19,23 @@ function parseCsv(text: string): Row[] {
   });
 }
 
-export function Payouts({ state, wallet, refresh }: { state: AppState; wallet: Wallet; refresh: () => void }) {
+export function Payouts(props: { state: AppState; wallet: Wallet; refresh: () => void }) {
+  const [mode, setMode] = useState<"named" | "sealed">("named");
+  return (
+    <div className="space-y-5">
+      <div className="inline-flex rounded-lg border border-line p-0.5 text-[13px]" role="group" aria-label="Payout type">
+        {([["named", "Pay known addresses"], ["sealed", "Sealed, with claim links"]] as const).map(([id, label]) => (
+          <button key={id} onClick={() => setMode(id)} aria-pressed={mode === id} className={`rounded-md px-3 py-1.5 font-medium ${mode === id ? "bg-fg text-bg" : "text-mute hover:text-fg"}`}>
+            {label}
+          </button>
+        ))}
+      </div>
+      {mode === "named" ? <NamedPayouts {...props} /> : <SealedPayouts {...props} />}
+    </div>
+  );
+}
+
+function NamedPayouts({ state, wallet, refresh }: { state: AppState; wallet: Wallet; refresh: () => void }) {
   const { operator, explorerUrl } = state;
   const policy = operator.policy;
   const { busy, notice, setNotice, act } = useAction(wallet, refresh);

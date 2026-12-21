@@ -1,0 +1,257 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { ERROR_CODES, ERROR_HINTS, TESTNET } from "@veilpay/sdk";
+import { Wordmark } from "@/components/brand";
+
+export const metadata: Metadata = {
+  title: "Docs · VeilPay",
+  description: "How VeilPay works: spend policies, sealed receipts, sealed batches with claim links, gasless passkey claims, the contract API, the SDK and the MCP server.",
+};
+
+const contractId = process.env.VEILPAY_CONTRACT_ID || TESTNET.contractId;
+const explorer = TESTNET.explorerUrl;
+
+const toc = [
+  ["start", "Quickstart"],
+  ["policy", "Spend policies"],
+  ["receipts", "Sealed receipts"],
+  ["sealed", "Sealed batches"],
+  ["claims", "Gasless claims"],
+  ["api", "Contract API"],
+  ["sdk", "TypeScript SDK"],
+  ["agents", "AI agents (MCP)"],
+  ["errors", "Errors"],
+  ["privacy", "What is public"],
+  ["deployment", "Deployment"],
+] as const;
+
+const api: [string, string, string][] = [
+  ["initialize(admin, token, auditor_pubkey)", "admin", "One-time setup: the payout token (XLM SAC) and the auditor's X25519 key."],
+  ["set_spend_policy(operator, max_per_tx, daily_cap, allowed_recipients)", "admin", "Lets an operator pay. Re-setting keeps recent spend in the window."],
+  ["revoke_operator(operator)", "admin", "Stops an operator immediately. Re-set the policy to reinstate."],
+  ["deposit_treasury(from, amount)", "from", "Moves tokens into the contract treasury."],
+  ["withdraw_treasury(to, amount)", "admin", "Recovers free funds. Funds reserved for claim links cannot be withdrawn."],
+  ["execute_confidential_payout(operator, batch)", "operator", "Pays up to 20 known addresses and stores a sealed receipt for each."],
+  ["create_sealed_batch(operator, total, slots)", "operator", "Reserves a public total for up to 20 unnamed payees, one claim slot each."],
+  ["claim(slot_id, to, amount, salt, signature)", "anyone", "Pays one slot to `to`. Authorized by the slot's one-time claim key, so a sponsor can submit it."],
+  ["close_expired_batch(batch_id)", "admin", "After 30 days, releases a batch's unclaimed funds back to the free treasury."],
+  ["update_auditor_key(new_pubkey)", "admin", "Rotates the auditor key. Old receipts keep their key version."],
+  ["get_config · get_policy · get_remaining_budget", "read", "Contract settings, an operator's limits, and what it can still spend in the rolling 24 hours."],
+  ["get_audit_records · get_record_count", "read", "Named payout records, 50 per page."],
+  ["get_reserved · get_batch_count · get_sealed_batches · get_sealed_batch · get_batch_slots · get_slot", "read", "Sealed batches, their slots and the total reserved for claims."],
+  ["get_claim_digest(slot_id, to)", "read", "The 32 bytes a claim key signs. Clients can also compute it locally."],
+];
+
+const privacy: [string, string, "private" | "public" | "verifiable"][] = [
+  ["Role, invoice and payee name", "Encrypted to the auditor's key in every receipt", "private"],
+  ["Who a sealed batch pays, and how much each", "Hidden behind a commitment until that link is claimed", "private"],
+  ["Receipt integrity", "sha256 commitments stored on-chain", "verifiable"],
+  ["Solvency of claim links", "The contract never reserves more than the treasury holds", "verifiable"],
+  ["Spending limits and batch totals", "Stored and enforced by the contract", "public"],
+  ["Named payouts: recipient and amount", "Part of the XLM transfer", "public"],
+  ["Claimed slot: amount and receiving address", "Part of the claim's XLM transfer; the slot's batch is visible too", "public"],
+  ["Treasury balance", "A public token balance", "public"],
+];
+const tone = { private: "text-ok", verifiable: "text-fg", public: "text-mute" } as const;
+const toneLabel = { private: "Private", verifiable: "Verifiable", public: "Public" } as const;
+
+function Code({ children, label }: { children: string; label?: string }) {
+  return (
+    <figure className="my-5 overflow-hidden rounded-xl border border-line bg-raised">
+      {label && <figcaption className="border-b border-line px-4 py-2 text-xs text-dim">{label}</figcaption>}
+      <pre className="overflow-x-auto px-4 py-3.5 font-mono text-[13px] leading-relaxed text-fg"><code>{children}</code></pre>
+    </figure>
+  );
+}
+
+function H2({ id, children }: { id: string; children: React.ReactNode }) {
+  return (
+    <h2 id={id} className="scroll-mt-24 border-t border-line pt-12 text-2xl font-semibold tracking-[-0.02em] text-fg first:border-0 first:pt-0">
+      <a href={`#${id}`} className="hover:underline hover:decoration-line hover:underline-offset-4">{children}</a>
+    </h2>
+  );
+}
+
+const P = ({ children }: { children: React.ReactNode }) => <p className="mt-4 leading-relaxed text-mute">{children}</p>;
+const C = ({ children }: { children: React.ReactNode }) => <code className="rounded bg-raised px-1.5 py-0.5 font-mono text-[0.86em] text-fg">{children}</code>;
+
+export default function Docs() {
+  const errors = Object.entries(ERROR_CODES) as [string, keyof typeof ERROR_HINTS][];
+  return (
+    <div className="overflow-x-hidden">
+      <header className="sticky top-0 z-10 border-b border-line bg-bg/90 backdrop-blur">
+        <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-4 sm:px-6">
+          <div className="flex items-center gap-3">
+            <Wordmark />
+            <span className="text-sm text-dim">Docs</span>
+          </div>
+          <nav className="flex items-center gap-1 text-sm text-mute sm:gap-2">
+            <a href="/skill.md" className="hidden rounded-md px-3 py-2 hover:text-fg sm:block">Agent guide</a>
+            <Link href="/console" className="inline-flex h-9 items-center rounded-lg bg-fg px-3.5 font-semibold text-bg hover:bg-white">Open the console</Link>
+          </nav>
+        </div>
+      </header>
+
+      <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:grid lg:grid-cols-[13rem_1fr] lg:gap-14">
+        <aside className="hidden lg:block">
+          <nav aria-label="On this page" className="sticky top-24 py-12 text-sm">
+            <ul className="space-y-1.5">
+              {toc.map(([id, label]) => (
+                <li key={id}><a href={`#${id}`} className="text-mute hover:text-fg">{label}</a></li>
+              ))}
+            </ul>
+          </nav>
+        </aside>
+
+        <main className="max-w-[44rem] py-12">
+          <h1 className="text-4xl font-semibold tracking-[-0.03em] text-fg">VeilPay documentation</h1>
+          <p className="mt-4 text-[17px] leading-relaxed text-mute">
+            VeilPay is a Soroban contract plus a TypeScript SDK, a web console and an MCP server. An admin funds a treasury and gives
+            operators, people or AI agents, a budget the contract enforces. Every payout writes a receipt sealed to the auditor&apos;s key.
+            Sealed batches go further: the chain sees one total, and each payee claims their share with a private link.
+          </p>
+
+          <div className="mt-12 space-y-0">
+            <H2 id="start">Quickstart</H2>
+            <P>Try it without installing anything: the <Link href="/console" className="text-fg underline underline-offset-4">console</Link> signs with a pre-funded Testnet demo wallet. Make a sealed batch under Payouts, open one of the claim links, and claim it to a passkey wallet.</P>
+            <Code label="Run it locally (Node 22 recommended)">{`git clone <this repo> veilpay && cd veilpay
+cp .env.example .env          # fill in Testnet keys, see the comments
+npm install && npm run dev    # http://localhost:3000
+
+npm test                      # SDK unit tests
+npm run demo:agent            # agent payout, then an on-chain cap rejection
+npm run demo:sealed           # sealed batch, sponsored account, gasless claim
+cd contracts && cargo test    # 30 contract tests`}</Code>
+
+            <H2 id="policy">Spend policies</H2>
+            <P>Each operator has three limits, all checked by the contract before any money moves:</P>
+            <ul className="mt-4 list-disc space-y-2 pl-5 leading-relaxed text-mute marker:text-dim">
+              <li><span className="text-fg">Per-payout limit</span> applies to the whole batch total, so splitting a payment into many small items cannot get around it.</li>
+              <li><span className="text-fg">Rolling 24-hour budget</span> is tracked in hourly buckets. Spend is never more than the cap over any 24-hour span, and budget frees up 24 to 25 hours after it was used.</li>
+              <li><span className="text-fg">Recipient allowlist</span> (optional, up to 100 addresses) for named payouts.</li>
+            </ul>
+            <P>The admin can revoke an operator at any time; the next payout fails with error #6. Sealed batches count against the same per-payout and daily limits.</P>
+
+            <H2 id="receipts">Sealed receipts</H2>
+            <P>For each payout the SDK builds a JSON receipt, commits to it with sha256, and encrypts it to the auditor&apos;s X25519 key. The contract stores the commitment and ciphertext with the record. The auditor decrypts in the browser and checks every receipt against its on-chain commitment.</P>
+            <Code label="Receipt format v1">{`plaintext  = JSON { recipient, amount, role, invoiceId, timestamp, salt }
+commitment = sha256(plaintext)
+key        = HKDF-SHA256(X25519(ephemeral, auditor), salt = ephPub || auditorPub,
+                         info = "veilpay-receipt-v1")
+ciphertext = ephPub(32) || nonce(12) || tag(16) || AES-256-GCM(plaintext)`}</Code>
+
+            <H2 id="sealed">Sealed batches and claim links</H2>
+            <P>A sealed batch pays up to 20 people without naming them on-chain. The employer&apos;s browser creates, for each payee, a random salt and a one-time ed25519 claim key, then sends the contract only:</P>
+            <ul className="mt-4 list-disc space-y-2 pl-5 leading-relaxed text-mute marker:text-dim">
+              <li>the batch <C>total</C>, checked against the operator&apos;s limits;</li>
+              <li>per slot, <C>commitment = sha256(&quot;veilpay-claim-v1&quot; ‖ amount ‖ salt)</C>;</li>
+              <li>per slot, the claim key&apos;s public half and a receipt sealed to the auditor.</li>
+            </ul>
+            <P>The total moves into a <C>Reserved</C> counter that the contract never lets exceed the treasury, so every outstanding link is funded. A batch can never pay out more than its total, even if its slots promise more. Links expire after 30 days, after which the admin can release what is left.</P>
+            <Code label="Claim link">{`https://<host>/claim#v1.<slotId>.<claimKey>.<amount>.<salt>`}</Code>
+            <P>Everything after <C>#</C> stays in the browser; it is never sent to the server. Treat a link like cash: whoever holds it can claim it. The recipient allowlist does not apply to sealed batches, since recipients are unknown when the batch is created.</P>
+
+            <H2 id="claims">Gasless claims and passkey wallets</H2>
+            <P><C>claim</C> needs no account signature. The claimer&apos;s browser signs <C>sha256(domain ‖ contract ‖ slot ‖ to)</C> with the link&apos;s claim key, and the contract verifies it. Because the destination is inside the signature, a relayer cannot redirect the payment. VeilPay&apos;s sponsor account submits the transaction and pays the fee.</P>
+            <P>Recipients without a wallet can use a passkey. With the WebAuthn PRF extension the passkey produces a stable secret, which is hashed into a Stellar key. The sponsor creates that account with sponsored reserves, so it starts with 0 XLM and costs the recipient nothing. The same passkey opens the account again on any device it syncs to. Freighter or any existing address also works.</P>
+
+            <H2 id="api">Contract API</H2>
+            <div className="mt-5 overflow-x-auto rounded-xl border border-line">
+              <table className="w-full min-w-[620px] text-left text-sm">
+                <thead className="bg-raised text-[13px] text-mute">
+                  <tr><th scope="col" className="px-4 py-2.5 font-medium">Function</th><th scope="col" className="px-4 py-2.5 font-medium">Signed by</th><th scope="col" className="px-4 py-2.5 font-medium">What it does</th></tr>
+                </thead>
+                <tbody className="divide-y divide-line">
+                  {api.map(([fn, who, what]) => (
+                    <tr key={fn} className="align-top">
+                      <td className="px-4 py-3 font-mono text-[12.5px] text-fg">{fn}</td>
+                      <td className="px-4 py-3 whitespace-nowrap text-mute">{who}</td>
+                      <td className="px-4 py-3 text-mute">{what}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            <H2 id="sdk">TypeScript SDK</H2>
+            <P><C>@veilpay/sdk</C> reads the contract spec from the chain, so a redeploy needs no generated bindings. The receipt and claim modules use only <C>@noble/*</C> and run in the browser.</P>
+            <Code label="Pay named recipients">{`import { VeilPayClient, keypairSigner, toStroops } from "@veilpay/sdk";
+
+const client = new VeilPayClient();                 // Testnet defaults
+const operator = keypairSigner(process.env.OPERATOR_SECRET!);
+
+await client.createBatchPayout(operator, [
+  { recipient: "G…", amount: toStroops("25"), role: "Engineer", invoiceId: "INV-001" },
+]);`}</Code>
+            <Code label="Sealed batch, claim links, gasless claim">{`import { encodeClaimLink } from "@veilpay/sdk/claim";
+
+const { claims } = await client.createSealedBatch(operator, [
+  { amount: toStroops("4"), payee: "Ada", role: "Engineer", invoiceId: "INV-7" },
+]);
+const link = encodeClaimLink("https://veilpay.example", claims[0].slotId, claims[0].secret);
+
+// Later, whoever holds the link (here a Node script) claims to any address:
+await client.claimWithSecret(sponsor, claims[0].slotId, "G…", claims[0].secret);`}</Code>
+            <Code label="Audit">{`import { decryptAuditLedger, openSealedSlot } from "@veilpay/sdk";
+
+const named = decryptAuditLedger(viewKey, await client.fetchPublicLedger());
+const slots = await client.getBatchSlots(0);
+const sealed = slots.map((s) => openSealedSlot(viewKey, s));  // throws if a commitment does not match`}</Code>
+            <P>Every contract refusal is a <C>VeilPayError</C> with <C>code</C>, <C>name</C>, a <C>hint</C> and <C>retryable</C>.</P>
+
+            <H2 id="agents">AI agents (MCP)</H2>
+            <P>The MCP server gives an agent three tools: <C>check_budget</C>, <C>pay_contractor</C> and <C>list_audit_receipts</C>. The agent signs as the operator, so the contract&apos;s limits bind it no matter what the model decides. The drop-in guide is at <a href="/skill.md" className="text-fg underline underline-offset-4">/skill.md</a>, and <a href="/llms.txt" className="text-fg underline underline-offset-4">/llms.txt</a> indexes the project for crawlers.</P>
+            <Code label="claude_desktop_config.json">{`{
+  "mcpServers": {
+    "veilpay": { "command": "node", "args": ["packages/mcp-server/dist/mcp.js"] }
+  }
+}`}</Code>
+
+            <H2 id="errors">Errors</H2>
+            <div className="mt-5 overflow-x-auto rounded-xl border border-line">
+              <table className="w-full min-w-[560px] text-left text-sm">
+                <thead className="bg-raised text-[13px] text-mute">
+                  <tr><th scope="col" className="px-4 py-2.5 font-medium">#</th><th scope="col" className="px-4 py-2.5 font-medium">Name</th><th scope="col" className="px-4 py-2.5 font-medium">What to do</th><th scope="col" className="px-4 py-2.5 font-medium">Retry</th></tr>
+                </thead>
+                <tbody className="divide-y divide-line">
+                  {errors.map(([code, name]) => (
+                    <tr key={code} className="align-top">
+                      <td className="px-4 py-3 font-mono text-dim">{code}</td>
+                      <td className="px-4 py-3 font-mono text-[12.5px] text-fg">{name}</td>
+                      <td className="px-4 py-3 text-mute">{ERROR_HINTS[name].hint}</td>
+                      <td className="px-4 py-3 text-mute">{ERROR_HINTS[name].retryable ? "Later" : "No"}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            <H2 id="privacy">What is public</H2>
+            <P>VeilPay settles in public XLM today. That hides receipts and, for sealed batches, who is paid until they claim. It does not hide amounts once money moves. Hidden-amount settlement through OpenZeppelin&apos;s confidential token is the next milestone.</P>
+            <dl className="mt-5 divide-y divide-line rounded-xl border border-line">
+              {privacy.map(([what, how, t]) => (
+                <div key={what} className="grid gap-1 px-4 py-3.5 sm:grid-cols-[1fr_1.3fr_5.5rem] sm:gap-4">
+                  <dt className="text-fg">{what}</dt>
+                  <dd className="text-sm text-mute">{how}</dd>
+                  <dd className={`text-sm font-medium sm:text-right ${tone[t]}`}>{toneLabel[t]}</dd>
+                </div>
+              ))}
+            </dl>
+
+            <H2 id="deployment">Deployment</H2>
+            <dl className="mt-5 space-y-3 text-sm">
+              <div><dt className="text-mute">Network</dt><dd className="text-fg">Stellar Testnet</dd></div>
+              <div><dt className="text-mute">Contract</dt><dd><a href={`${explorer}/contract/${contractId}`} target="_blank" rel="noreferrer" className="font-mono break-all text-fg underline underline-offset-4">{contractId}</a></dd></div>
+              <div><dt className="text-mute">RPC</dt><dd className="font-mono text-fg">{TESTNET.rpcUrl}</dd></div>
+            </dl>
+            <P>Every transaction from the deploy and demo scripts is listed in <C>DEPLOYMENTS.md</C> in the repository.</P>
+          </div>
+        </main>
+      </div>
+
+      <footer className="border-t border-line">
+        <div className="mx-auto max-w-6xl px-4 py-8 text-sm text-dim sm:px-6">VeilPay, built for Stellar Hacks: Full Orbit. Testnet only.</div>
+      </footer>
+    </div>
+  );
+}

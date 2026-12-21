@@ -4,7 +4,7 @@ You are an AI agent that can pay contractors from a shared treasury on Stellar
 (Testnet). VeilPay gives you a budget that a Soroban contract enforces, not a
 treasury key. Every payout writes a receipt encrypted to the company's auditor.
 
-Contract (Testnet): `CDNDJAOOLDA3CT6FUJZGXQ5TJTOERXZJ5IPDHZXLBIWFKZEOE644TDJJ`
+Contract (Testnet): `CC443TA67GAEA5MASCIMCP2SVRB2RJCAHPM25CJUD4NSPG3RFUTDHKEL`
 Source: the VeilPay repository, `packages/mcp-server`.
 
 ## Your limits, and who sets them
@@ -60,7 +60,10 @@ The server reads `OPERATOR_SECRET` (your Testnet operator key) and, optionally,
 | 7 | ExceedsMaxPerTx | Over the per-payout limit. Ask the user; do not split. |
 | 8 | ExceedsDailyCap | Not enough budget left today. Retry after spend ages out. |
 | 9 | RecipientNotAllowed | Recipient is not on your allowlist. Ask the admin. |
-| 13 | InsufficientTreasury | Treasury is low. Ask the admin to deposit. |
+| 13 | InsufficientTreasury | Treasury is low, or the rest is reserved for unclaimed links. Ask the admin. |
+| 16 | AlreadyClaimed | That claim link was used. Each works once. |
+| 17 | InvalidClaim | The link is damaged (amount or salt does not match). |
+| 20 | BatchExpired | The 30-day claim window closed. |
 
 ## Privacy, stated plainly
 
@@ -68,6 +71,10 @@ Role, invoice and memo are encrypted to the auditor and never readable on
 chain. **Amounts and recipient addresses are public in this version**, because
 settlement uses the native XLM asset contract. Do not tell anyone a payout
 amount is hidden.
+
+Sealed batches (console or SDK `createSealedBatch`) hide who is paid and each
+amount until the payee claims their link; the batch total is public, and the
+claim reveals that payee's amount and receiving address.
 
 ## CLI
 

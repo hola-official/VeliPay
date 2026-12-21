@@ -94,6 +94,7 @@ export default function Console() {
           ))}
         </nav>
         <div className="mt-auto hidden space-y-1 border-t border-line px-5 py-4 text-xs text-dim lg:block">
+          <Link href="/docs" className="mb-2 block text-sm text-mute hover:text-fg">Docs</Link>
           <p className="flex items-center gap-1.5 text-mute">
             <span className={`size-1.5 rounded-full ${state ? "bg-ok pulse-dot" : "bg-dim"}`} aria-hidden />
             {state ? "Connected to Stellar Testnet" : error ? "Testnet not answering" : "Connecting…"}

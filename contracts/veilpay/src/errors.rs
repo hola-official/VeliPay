@@ -20,4 +20,14 @@ pub enum Error {
     InvalidCiphertext = 12,
     InsufficientTreasury = 13,
     TooManyRecipients = 14,
+    SlotNotFound = 15,
+    AlreadyClaimed = 16,
+    /// The revealed amount and salt do not match the slot's commitment.
+    InvalidClaim = 17,
+    /// A claim would take the batch below zero (the batch was over-committed).
+    ClaimExceedsBatch = 18,
+    BatchNotFound = 19,
+    /// The claim window closed; the admin can release the funds.
+    BatchExpired = 20,
+    BatchNotExpired = 21,
 }

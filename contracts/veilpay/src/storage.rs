@@ -2,7 +2,7 @@ use soroban_sdk::{contracttype, Address, Env, Vec};
 
 use crate::{
     errors::Error,
-    types::{AuditRecord, Config, SpendBucket, SpendPolicy},
+    types::{AuditRecord, Config, SealedBatch, SlotRecord, SpendBucket, SpendPolicy},
 };
 
 const DAY_IN_LEDGERS: u32 = 17_280; // 5s ledgers
@@ -17,6 +17,12 @@ pub enum DataKey {
     Policy(Address),
     Spend(Address),
     Record(u32),
+    /// Sum of all unclaimed sealed-batch funds. Always <= treasury balance.
+    Reserved,
+    BatchCount,
+    Batch(u32),
+    SlotCount,
+    Slot(u32),
 }
 
 pub fn has_config(env: &Env) -> bool {
@@ -94,5 +100,56 @@ pub fn get_record(env: &Env, id: u32) -> Option<AuditRecord> {
 pub fn set_record(env: &Env, record: &AuditRecord) {
     let key = DataKey::Record(record.id);
     env.storage().persistent().set(&key, record);
+    extend(env, &key);
+}
+
+fn instance_u32(env: &Env, key: &DataKey) -> u32 {
+    env.storage().instance().get(key).unwrap_or(0)
+}
+
+pub fn reserved(env: &Env) -> i128 {
+    env.storage()
+        .instance()
+        .get(&DataKey::Reserved)
+        .unwrap_or(0)
+}
+
+pub fn set_reserved(env: &Env, amount: i128) {
+    env.storage().instance().set(&DataKey::Reserved, &amount);
+}
+
+pub fn batch_count(env: &Env) -> u32 {
+    instance_u32(env, &DataKey::BatchCount)
+}
+
+pub fn set_batch_count(env: &Env, n: u32) {
+    env.storage().instance().set(&DataKey::BatchCount, &n);
+}
+
+pub fn slot_count(env: &Env) -> u32 {
+    instance_u32(env, &DataKey::SlotCount)
+}
+
+pub fn set_slot_count(env: &Env, n: u32) {
+    env.storage().instance().set(&DataKey::SlotCount, &n);
+}
+
+pub fn get_batch(env: &Env, id: u32) -> Option<SealedBatch> {
+    env.storage().persistent().get(&DataKey::Batch(id))
+}
+
+pub fn set_batch(env: &Env, batch: &SealedBatch) {
+    let key = DataKey::Batch(batch.id);
+    env.storage().persistent().set(&key, batch);
+    extend(env, &key);
+}
+
+pub fn get_slot(env: &Env, id: u32) -> Option<SlotRecord> {
+    env.storage().persistent().get(&DataKey::Slot(id))
+}
+
+pub fn set_slot(env: &Env, slot: &SlotRecord) {
+    let key = DataKey::Slot(slot.id);
+    env.storage().persistent().set(&key, slot);
     extend(env, &key);
 }

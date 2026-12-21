@@ -30,7 +30,8 @@ function must(args) {
 const txHash = (log) => (log.match(/\b[0-9a-f]{64}\b/g) ?? []).at(-1);
 
 // --- accounts: keys live in the Stellar CLI keystore, never in the repo ---
-const NAMES = ["admin", "agent-operator", "contractor-1", "contractor-2", "auditor"];
+// "sponsor" pays fees for gasless claims; it never holds treasury funds.
+const NAMES = ["admin", "agent-operator", "contractor-1", "contractor-2", "auditor", "sponsor"];
 const addr = {};
 for (const n of NAMES) {
   const id = `veilpay-${n}`;
@@ -192,3 +193,13 @@ arguments and in the XLM \`transfer\` events. Only receipt details (role, invoic
 timestamp, salt) are encrypted.
 `);
 console.log("wrote DEPLOYMENTS.md");
+
+// Point the apps at the new contract (TESTNET ONLY, gitignored).
+const envNow = readFileSync(ENV_FILE, "utf8");
+writeFileSync(
+  ENV_FILE,
+  /^VEILPAY_CONTRACT_ID=.*$/m.test(envNow)
+    ? envNow.replace(/^VEILPAY_CONTRACT_ID=.*$/m, `VEILPAY_CONTRACT_ID=${contract}`)
+    : `${envNow}VEILPAY_CONTRACT_ID=${contract}\n`,
+);
+console.log("set VEILPAY_CONTRACT_ID in .env");

@@ -8,7 +8,9 @@
     "start": "next start"
   },
   "dependencies": {
+    "@noble/hashes": "^2.5.1",
     "@stellar/freighter-api": "^6.0.2",
+    "@stellar/stellar-sdk": "^17.5.0",
     "@veilpay/sdk": "0.1.0",
     "next": "^16.5.3",
     "react": "^19.2.0",

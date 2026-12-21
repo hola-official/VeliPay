@@ -4,7 +4,9 @@ Policy-capped payroll and AI-agent payouts on Stellar, with receipts only an aud
 
 Companies, DAOs and AI agents need to pay people from a shared treasury without handing anyone an unlimited key, and without publishing every invoice and role to the world. VeilPay is a Soroban contract that holds the treasury and lets an operator (a payroll clerk or an AI agent) pay out only within on-chain limits: a per-transaction cap, a rolling 24-hour cap, a recipient allowlist, and an instant admin kill switch. Every payout stores a hash commitment and a receipt encrypted to the auditor's X25519 key, so the auditor can rebuild an exact, verifiable ledger and export it for tax.
 
-**Live on Stellar Testnet:** [`CDNDJAOOLDA3CT6FUJZGXQ5TJTOERXZJ5IPDHZXLBIWFKZEOE644TDJJ`](https://stellar.expert/explorer/testnet/contract/CDNDJAOOLDA3CT6FUJZGXQ5TJTOERXZJ5IPDHZXLBIWFKZEOE644TDJJ). Accounts and transaction hashes are in [DEPLOYMENTS.md](DEPLOYMENTS.md).
+**Sealed batches** go further: the chain sees one total, and each payee gets a private claim link. The contract keeps a solvency reserve so every link is funded, and claims are gasless. A recipient with no wallet taps a passkey, gets a sponsored Stellar account, and the contract checks a one-time signature that binds the payment to that address.
+
+**Live on Stellar Testnet:** [`CC443TA67GAEA5MASCIMCP2SVRB2RJCAHPM25CJUD4NSPG3RFUTDHKEL`](https://stellar.expert/explorer/testnet/contract/CC443TA67GAEA5MASCIMCP2SVRB2RJCAHPM25CJUD4NSPG3RFUTDHKEL). Accounts and transaction hashes are in [DEPLOYMENTS.md](DEPLOYMENTS.md).
 
 ## Quickstart
 
@@ -18,16 +20,21 @@ npm run dev                 # http://localhost:3000 (landing), /console (the app
 
 ```bash
 npm run demo:agent          # agent pays a contractor, then the contract rejects an over-cap payment
-npm test                    # SDK receipt tests
-cd contracts && cargo test  # 19 contract tests
+npm run demo:sealed         # sealed batch, sponsored 0-XLM account, gasless claim, replay refused
+npm test                    # SDK tests (receipts, claim links, errors)
+cd contracts && cargo test  # 30 contract tests
 ```
 
 
 ## Screenshots
 
-| Employer & agent policy | Public explorer | Auditor portal |
+| Landing | Console overview | Public explorer |
 |---|---|---|
-| ![Employer](docs/screenshots/employer.png) | ![Explorer](docs/screenshots/explorer.png) | ![Auditor](docs/screenshots/auditor.png) |
+| ![Landing](docs/screenshots/landing.png) | ![Overview](docs/screenshots/console-overview.png) | ![Explorer](docs/screenshots/console-explorer.png) |
+
+| Sealed batch and claim links | Claim with a passkey | Auditor portal |
+|---|---|---|
+| ![Claim links](docs/screenshots/sealed-links.png) | ![Claim](docs/screenshots/claim.png) | ![Auditor](docs/screenshots/console-auditor.png) |
 
 All data is live from the Testnet contract.
 
@@ -38,10 +45,11 @@ All data is live from the Testnet contract.
 | `contracts/veilpay` | Soroban contract (Rust): treasury, spend policies, payouts, audit records |
 | `packages/sdk` | TypeScript SDK: contract client, receipt encryption, auditor decryption, typed errors with agent-readable hints |
 | `packages/mcp-server` | MCP server (stdio) and `veilpay` CLI for AI agents |
-| `apps/web` | Next.js app: landing page (`/`) and operator console (`/console`: Overview, Payouts, Public explorer, Auditor). Serves the agent guide at `/skill.md` and `/llms.txt` |
+| `apps/web` | Next.js app: landing page (`/`), operator console (`/console`: Overview, Payouts, Public explorer, Auditor), claim page (`/claim`), docs (`/docs`). Serves the agent guide at `/skill.md` and `/llms.txt` |
 | `examples/` | A plain-Node agent loop and a Claude Desktop MCP config |
 | `ARCHITECTURE.md` | Roles, payout flow, receipt format, failure modes, privacy table |
 | `scripts/deploy-testnet.mjs` | One command: fund accounts, deploy, pay, prove the caps reject, write DEPLOYMENTS.md |
+| `scripts/sealed-demo.mjs` | Sealed batch, sponsored account creation, gasless claim, replay check, auditor check; appends to DEPLOYMENTS.md |
 
 ## Architecture
 
@@ -59,7 +67,12 @@ All data is live from the Testnet contract.
 |---|---|---|
 | Spend caps, allowlist, revocation | Enforced by the contract | Yes (policy is public state) |
 | Recipient address | Contract record and transfer | Yes |
-| Payout amount | Transaction arguments and the XLM `transfer` event | **Yes, in this version** |
+| Payout amount (named payouts) | Transaction arguments and the XLM `transfer` event | **Yes, in this version** |
+| Sealed batch total | Contract state, checked against the caps | Yes |
+| Sealed payee and per-person amount | Commitment + receipt sealed to the auditor | No, until claimed |
+| Claimed slot: amount, destination, slot→batch | The claim's XLM transfer | **Yes**, but no name, role or invoice |
+| Claim key (one-time ed25519) | Only in the claim link's URL fragment | No, never sent to the server |
+| Treasury balance and amount reserved for claims | Contract state | Yes |
 | Role, invoice id, timestamp, salt | Encrypted receipt stored on-chain | No, only the auditor key opens it |
 | Receipt commitment (sha256) | Stored on-chain | Yes, but reveals nothing without the receipt |
 | Receipt encryption | Client (SDK, web server or agent) | — |
@@ -78,10 +91,22 @@ All data is live from the Testnet contract.
 | `deposit_treasury(from, amount)` | anyone | Fund the treasury |
 | `withdraw_treasury(to, amount)` | admin | Recover funds |
 | `execute_confidential_payout(operator, batch)` | operator | Pay up to 20 recipients atomically |
+| `create_sealed_batch(operator, total, slots)` | operator | Reserve a public total for up to 20 unnamed payees (commitment + one-time claim key each) |
+| `claim(slot_id, to, amount, salt, signature)` | nobody (claim-key signature) | Pay one slot; a sponsor submits and pays the fee |
+| `close_expired_batch(batch_id)` | admin | After 30 days, release unclaimed funds |
 | `update_auditor_key(new_pubkey)` | admin | Rotate the auditor key; records keep their key version |
-| `get_audit_records`, `get_policy`, `get_remaining_budget`, `get_config`, `get_record_count` | — | Reads |
+| `get_audit_records`, `get_policy`, `get_remaining_budget`, `get_config`, `get_record_count`, `get_reserved`, `get_sealed_batches`, `get_batch_slots`, `get_slot`, `get_claim_digest` | — | Reads |
 
-`max_per_tx` limits the whole batch, so splitting a payment doesn't get around it. `daily_cap` is a true rolling 24-hour window. Errors: `6` OperatorRevoked, `7` ExceedsMaxPerTx, `8` ExceedsDailyCap, `9` RecipientNotAllowed, `13` InsufficientTreasury.
+`max_per_tx` limits the whole batch, so splitting a payment doesn't get around it. `daily_cap` is a true rolling 24-hour window. Errors: `6` OperatorRevoked, `7` ExceedsMaxPerTx, `8` ExceedsDailyCap, `9` RecipientNotAllowed, `13` InsufficientTreasury, `16` AlreadyClaimed, `17` InvalidClaim, `18` ClaimExceedsBatch, `20` BatchExpired. The full list with hints is at `/docs#errors`.
+
+## Sealed batches and claim links
+
+- Per payee the employer's browser makes a 32-byte salt and a one-time ed25519 claim key. On-chain go `commitment = sha256("veilpay-claim-v1" ‖ amount i128 BE ‖ salt)`, the claim public key, and a receipt sealed to the auditor (payee, role, invoice, amount, salt).
+- The link is `/claim#v1.<slot>.<seed>.<amount>.<salt>`. Browsers never send the fragment to the server. It is a bearer credential.
+- `claim` checks the commitment and an ed25519 signature over `sha256("veilpay-claim-v1" ‖ contract ‖ slot ‖ to)`, so a relayer cannot redirect the payment. No `require_auth`, so the sponsor account submits it and pays the fee.
+- Solvency: the total moves into `Reserved`; payouts and withdrawals can only use `balance − reserved`, and a batch can never pay more than its total.
+- Passkey wallets: the WebAuthn PRF output is hashed into an ed25519 seed. The sponsor creates the account with sponsored reserves (0 XLM). The server co-signs only that exact 3-operation transaction.
+- Limits, stated plainly: the batch total and the treasury are public; at claim time the amount and destination are public and linkable to the batch. The allowlist does not apply to sealed batches. Hiding which slot was claimed needs a ZK nullifier scheme (next milestone).
 
 ## Receipt format v1
 
@@ -101,8 +126,10 @@ Everything here is **Testnet only**. Keys live in the Stellar CLI keystore and t
 
 ## Roadmap: hidden amounts (Path A)
 
-We evaluated OpenZeppelin's `stellar-confidential` (v0.8.0) as the settlement layer. Its spender delegation (`set_spender` / `confidential_transfer_from` / `revoke_spender`) is exactly a hidden-amount agent allowance with instant revocation. It ships no client implementation, though. The one public TypeScript client targets earlier circuits (its verification keys differ from v0.8.0) and has no spender flows. Settling through it is the next milestone once a conformant client exists. Until then VeilPay is honest about it: receipts are private, amounts are not.
+We evaluated OpenZeppelin's `stellar-confidential` (v0.8.0) as the settlement layer. Its spender delegation (`set_spender` / `confidential_transfer_from` / `revoke_spender`) is exactly a hidden-amount agent allowance with instant revocation. It ships no client implementation, though. The one public TypeScript client targets earlier circuits (its verification keys differ from v0.8.0) and has no spender flows. Settling through it is the next milestone once a conformant client exists. Until then VeilPay is honest about it: receipts are private, and amounts become public when money moves.
+
+Next after that: a Groth16 (BN254) proof that a sealed batch's hidden amounts sum to its total and are each in range, and a nullifier-based claim so the chain cannot tell which slot was claimed. Soroban's BN254 host functions make the verifier cheap; the circuits need the circom/snarkjs toolchain.
 
 ## Submission
 
-See [SUBMISSION.md](SUBMISSION.md) for the pitch and demo-video script. The console deep-links to each section: `/console?tab=explorer`, `/console?tab=auditor&demo=1` (opens the receipts automatically). Agents can start from [`/skill.md`](apps/web/public/skill.md). The full system design is in [ARCHITECTURE.md](ARCHITECTURE.md).
+See [SUBMISSION.md](SUBMISSION.md) for the pitch and demo-video script. Full docs are served at `/docs`. The console deep-links to each section: `/console?tab=explorer`, `/console?tab=auditor&demo=1` (opens the receipts automatically). Agents can start from [`/skill.md`](apps/web/public/skill.md). The full system design is in [ARCHITECTURE.md](ARCHITECTURE.md).

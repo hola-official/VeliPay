@@ -10,5 +10,5 @@
 - [Auditor demo](/console?tab=auditor&demo=1): decrypts real Testnet receipts in the browser.
 
 ## Contract
-- Testnet ID: CDNDJAOOLDA3CT6FUJZGXQ5TJTOERXZJ5IPDHZXLBIWFKZEOE644TDJJ
+- Testnet ID: CC443TA67GAEA5MASCIMCP2SVRB2RJCAHPM25CJUD4NSPG3RFUTDHKEL
 - Methods: initialize, set_spend_policy, revoke_operator, deposit_treasury, withdraw_treasury, execute_confidential_payout, update_auditor_key, get_audit_records, get_record_count, get_policy, get_config, get_remaining_budget
