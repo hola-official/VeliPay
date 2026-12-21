@@ -127,7 +127,7 @@ export function SealedPayouts({ state, wallet, refresh }: { state: AppState; wal
         </div>
         <ul className="space-y-3 md:space-y-2">
           {rows.map((r, i) => (
-            <li key={i} className="grid grid-cols-2 gap-2 rounded-xl border border-line p-3 md:grid-cols-[2fr_1fr_1.4fr_1.4fr_2rem] md:gap-3 md:border-0 md:p-0">
+            <li key={i} className="grid grid-cols-2 gap-2 rounded-[var(--radius-sheet)] border border-line p-3 md:grid-cols-[2fr_1fr_1.4fr_1.4fr_2rem] md:gap-3 md:border-0 md:p-0">
               <input className={`${inputCls} col-span-2 md:col-span-1`} placeholder="Name or email" value={r.payee} onChange={(e) => setRow(i, { payee: e.target.value })} aria-label={`Payee ${i + 1}`} />
               <input className={inputCls} placeholder="0.00" value={r.amountXlm} onChange={(e) => setRow(i, { amountXlm: e.target.value })} aria-label={`Amount ${i + 1} in XLM`} inputMode="decimal" />
               <input className={inputCls} placeholder="Role" value={r.role} onChange={(e) => setRow(i, { role: e.target.value })} aria-label={`Role ${i + 1}`} />

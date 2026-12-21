@@ -2,13 +2,21 @@
 import { useState } from "react";
 import { fetchDemoKey, openAll, type Opened } from "@/lib/audit";
 import { short, when, xlmFromStroops } from "@/lib/format";
-import { useAppState } from "@/lib/useAppState";
+import { AppStateProvider, useAppState } from "@/lib/state";
 import { ExtLink, Veil } from "../ui";
 
 type View = "public" | "auditor";
 
 /** Hero: the latest real Testnet payouts, seen by the public or by the auditor. */
 export function LiveLedger() {
+  return (
+    <AppStateProvider>
+      <Ledger />
+    </AppStateProvider>
+  );
+}
+
+function Ledger() {
   const { state, error } = useAppState();
   const [view, setView] = useState<View>("public");
   const [opened, setOpened] = useState<Opened[] | null>(null);
@@ -27,7 +35,7 @@ export function LiveLedger() {
   const byId = new Map((opened ?? []).map((o) => [o.id, o]));
 
   return (
-    <div className="rounded-2xl border border-line bg-card shadow-[0_40px_120px_-40px_rgba(0,0,0,0.9)]">
+    <div className="rounded-[var(--radius-sheet)] border border-line bg-card shadow-[0_40px_120px_-40px_rgba(0,0,0,0.9)]">
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-4 py-3">
         <p className="flex items-center gap-2 text-sm text-mute">
           <span className="pulse-dot size-1.5 rounded-full bg-ok" aria-hidden />

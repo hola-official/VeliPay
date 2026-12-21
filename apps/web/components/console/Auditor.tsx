@@ -144,7 +144,7 @@ export function Auditor({ state }: { state: AppState }) {
           {done && slots.length > 0 && <SealedLedger slots={slots} />}
 
           {done && (
-            <div className="settle mt-5 grid gap-px overflow-hidden rounded-xl border border-line bg-line sm:grid-cols-3">
+            <div className="settle mt-5 grid gap-px overflow-hidden rounded-[var(--radius-sheet)] border border-line bg-line sm:grid-cols-3">
               {totals.map(([addr, v]) => (
                 <div key={addr} className="bg-bg p-4">
                   <p className="text-[13px] text-mute">{nameOf(addr) ?? short(addr, 5)}</p>

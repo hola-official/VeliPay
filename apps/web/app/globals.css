@@ -1,20 +1,33 @@
 @import "tailwindcss";
 
-/* VeilPay tokens. Emerald and amber are semantic, never decoration:
-   emerald = verified / decrypted, amber = masked / encrypted. */
+/* VeilPay. The page is a ruled ledger sheet drawn in ink; the only colour
+   events on it are a seal and a verification. Emerald and amber are semantic,
+   never decoration: emerald = verified / decrypted, amber = masked / encrypted.
+   Nothing else is tinted, which is what leaves the seal room to be the one
+   thing you look at. */
 @theme {
-  --color-bg: #090d16;
-  --color-raised: #0d1322;
-  --color-card: #111827;
-  --color-line: #1e293b;
-  --color-fg: #e2e8f0;
-  --color-mute: #8b98ad;
-  --color-dim: #5b677b;
+  /* Ink and paper. Indigo-leaning rather than neutral near-black, so the sheet
+     reads as ink and not as generic dark UI chrome. */
+  --color-bg: #0a0f1c;
+  --color-raised: #0e1526;
+  --color-card: #10172a;
+  --color-line: #24334f;
+  /* Hairlines inside a sheet: quieter than the sheet's own edge. */
+  --color-hair: #1a2540;
+  --color-fg: #edf1f8;
+  --color-mute: #94a2bc;
+  --color-dim: #5c6a86;
   --color-ok: #10b981;
   --color-mask: #f59e0b;
   --color-bad: #f87171;
   --font-sans: "Schibsted Grotesk", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "JetBrains Mono", "Geist Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  /* Radius carries role: a sheet is paper and barely rounded, a chip is a
+     token and fully rounded. One radius on everything is what makes a page
+     look assembled from a kit. */
+  --radius-sheet: 10px;
+  --radius-control: 8px;
 }
 
 html {
@@ -24,6 +37,7 @@ body {
   background: var(--color-bg);
   color: var(--color-fg);
   font-feature-settings: "ss01";
+  -webkit-font-smoothing: antialiased;
 }
 .tnum {
   font-variant-numeric: tabular-nums;
@@ -35,18 +49,90 @@ body {
   border-radius: 6px;
 }
 
-/* The veil: a masked value drawn as an amber hatched strip. */
+/* ---- Type scale -------------------------------------------------------
+   Set once, with intent, so headings differ by more than size: display is
+   tight and heavy, body is open and narrow enough to read. */
+
+.t-display {
+  font-size: clamp(2.3rem, 5.2vw, 3.9rem);
+  line-height: 1.02;
+  letter-spacing: -0.035em;
+  font-weight: 600;
+}
+.t-section {
+  font-size: clamp(1.75rem, 3.2vw, 2.4rem);
+  line-height: 1.1;
+  letter-spacing: -0.025em;
+  font-weight: 600;
+}
+.t-sheet {
+  font-size: 15px;
+  line-height: 1.3;
+  letter-spacing: -0.01em;
+  font-weight: 600;
+}
+.t-body {
+  font-size: 15px;
+  line-height: 1.62;
+}
+.t-lead {
+  font-size: 17px;
+  line-height: 1.6;
+}
+/* A prose column, under 70 characters, as type wants to be read. */
+.measure {
+  max-width: 66ch;
+}
+
+/* ---- The sheet --------------------------------------------------------
+   A panel is a sheet of ruled paper: a header band over a body, with a margin
+   rule down the left edge the way an accounting sheet has one. */
+
+.sheet {
+  background: var(--color-card);
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-sheet);
+}
+.sheet-band {
+  border-bottom: 1px solid var(--color-line);
+  background: linear-gradient(to bottom, rgb(255 255 255 / 0.022), transparent);
+}
+/* The margin rule. Drawn inside the body so it stops under the header band. */
+.sheet-ruled {
+  position: relative;
+}
+.sheet-ruled::before {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 0;
+  width: 2px;
+  background: var(--color-line);
+  border-start-end-radius: 2px;
+  border-end-end-radius: 2px;
+}
+
+/* Ledger rows: hairlines between them, never around them. */
+.rows > * + * {
+  border-top: 1px solid var(--color-hair);
+}
+
+/* ---- The seal ---------------------------------------------------------
+   A masked value is a strip of amber wax over the figure. Closed it is hatched
+   and opaque; opened it clears to emerald. This is the one bold element. */
 .veil {
   background: repeating-linear-gradient(
     135deg,
-    rgb(245 158 11 / 0.16) 0 5px,
-    rgb(245 158 11 / 0.06) 5px 10px
+    rgb(245 158 11 / 0.17) 0 5px,
+    rgb(245 158 11 / 0.05) 5px 10px
   );
-  box-shadow: inset 0 0 0 1px rgb(245 158 11 / 0.35);
+  box-shadow:
+    inset 0 0 0 1px rgb(245 158 11 / 0.38),
+    inset 0 1px 0 rgb(245 158 11 / 0.12);
 }
 .veil-open {
-  background: rgb(16 185 129 / 0.08);
-  box-shadow: inset 0 0 0 1px rgb(16 185 129 / 0.35);
+  background: rgb(16 185 129 / 0.09);
+  box-shadow: inset 0 0 0 1px rgb(16 185 129 / 0.38);
   transition: background 0.4s ease, box-shadow 0.4s ease;
 }
 
@@ -62,7 +148,15 @@ body {
 }
 .pulse-dot { animation: pulse-dot 2s ease-in-out infinite; }
 
+/* A read landed: the freshness dot ticks once rather than spinning forever. */
+@keyframes tick {
+  0% { transform: scale(1); }
+  40% { transform: scale(2.1); opacity: 0.55; }
+  100% { transform: scale(1); }
+}
+.tick { animation: tick 0.6s ease-out; }
+
 @media (prefers-reduced-motion: reduce) {
-  .settle, .pulse-dot { animation: none; }
+  .settle, .pulse-dot, .tick { animation: none; }
   .veil-open { transition: none; }
 }

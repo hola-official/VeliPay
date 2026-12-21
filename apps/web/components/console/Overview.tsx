@@ -3,19 +3,11 @@ import { useEffect, useState } from "react";
 import { fmtXlm, short, when } from "@/lib/format";
 import type { AppState, Wallet } from "@/lib/types";
 import { useAction } from "@/lib/useAction";
-import { Button, ExtLink, Field, inputCls, NoticeBar, Panel, StatusPill, Veil } from "../ui";
+import { Button, ExtLink, Field, Figure, inputCls, NoticeBar, Panel, StatusPill, Veil } from "../ui";
 
-function Figure({ label, value, unit, sub }: { label: string; value: string; unit?: string; sub?: React.ReactNode }) {
-  return (
-    <div className="min-w-0 px-5 py-5">
-      <p className="text-[13px] text-mute">{label}</p>
-      <p className="tnum mt-2 truncate font-mono text-[1.7rem] leading-none font-medium tracking-tight text-fg">
-        {value}
-        {unit && <span className="ml-1.5 text-sm text-mute">{unit}</span>}
-      </p>
-      {sub && <p className="mt-2 text-xs text-dim">{sub}</p>}
-    </div>
-  );
+/** A cell in the summary band. The band is one sheet, divided by rules. */
+function Cell({ children }: { children: React.ReactNode }) {
+  return <div className="min-w-0 px-5 py-5">{children}</div>;
 }
 
 export function Overview({ state, wallet, refresh, go }: { state: AppState; wallet: Wallet; refresh: () => void; go: (t: "payouts" | "explorer") => void }) {
@@ -41,28 +33,43 @@ export function Overview({ state, wallet, refresh, go }: { state: AppState; wall
 
   return (
     <div className="space-y-6">
-      <section className="grid grid-cols-2 gap-px overflow-hidden rounded-2xl border border-line bg-line lg:grid-cols-4 [&>*]:bg-card">
-        <Figure label="Treasury" value={fmtXlm(state.treasuryXlm)} unit="XLM" sub={Number(state.reservedXlm) > 0 ? `${fmtXlm(state.reservedXlm)} promised, not yet paid` : "Held by the contract"} />
-        <Figure label="Agent can still spend" value={fmtXlm(operator.remainingXlm)} unit="XLM" sub="In the rolling 24 hours" />
-        <Figure label="Payouts recorded" value={String(state.records.length + state.sealed.reduce((n, b) => n + b.slot_count, 0))} sub={state.sealed.length ? `Including ${state.sealed.reduce((n, b) => n + b.slot_count, 0)} sealed` : "Each with a sealed receipt"} />
-        <div className="min-w-0 px-5 py-5">
-          <p className="text-[13px] text-mute">Agent operator</p>
-          <div className="mt-2.5">
+      <section className="grid grid-cols-2 gap-px overflow-hidden rounded-[var(--radius-sheet)] border border-line bg-line lg:grid-cols-4 [&>*]:bg-card">
+        <Cell>
+          <Figure
+            value={fmtXlm(state.treasuryXlm)}
+            unit="XLM"
+            name="Treasury"
+            note={Number(state.reservedXlm) > 0 ? `${fmtXlm(state.reservedXlm)} promised, not yet paid` : "Held by the contract"}
+          />
+        </Cell>
+        <Cell>
+          <Figure value={fmtXlm(operator.remainingXlm)} unit="XLM" name="Agent can still spend" note="In the rolling 24 hours" />
+        </Cell>
+        <Cell>
+          <Figure
+            value={String(state.records.length + state.sealed.reduce((n, b) => n + b.slot_count, 0))}
+            name="Payouts recorded"
+            note={state.sealed.length ? `Including ${state.sealed.reduce((n, b) => n + b.slot_count, 0)} sealed` : "Each with a sealed receipt"}
+          />
+        </Cell>
+        <Cell>
+          <div className="mt-0.5">
             {policy ? (
               <StatusPill tone={policy.active ? "live" : "off"} pulse={policy.active}>{policy.active ? "Allowed to pay" : "Revoked"}</StatusPill>
             ) : (
               <StatusPill tone="neutral">No policy</StatusPill>
             )}
           </div>
-          <p className="mt-2 truncate text-xs text-dim">
+          <p className="mt-3 text-[13px] text-mute">Agent operator</p>
+          <p className="mt-1 truncate text-xs text-dim">
             <ExtLink href={`${explorerUrl}/account/${operator.address}`} className="font-mono">{short(operator.address, 5)}</ExtLink>
           </p>
-        </div>
+        </Cell>
       </section>
 
       <NoticeBar notice={notice} explorer={explorerUrl} onClose={() => setNotice(null)} />
 
-      <div className="grid gap-6 lg:grid-cols-[1.35fr_1fr]">
+      <div className="grid items-start gap-6 lg:grid-cols-[1.35fr_1fr]">
         <Panel title="Agent spending policy" description="The contract checks these limits on every payout. Changing them never erases recent spend.">
           <div>
             <div className="flex items-baseline justify-between text-sm">
@@ -122,38 +129,56 @@ export function Overview({ state, wallet, refresh, go }: { state: AppState; wall
           </div>
         </Panel>
 
-        <div className="space-y-6">
-          <Panel title="Fund the treasury" description="Moves XLM from the admin wallet into the contract.">
-            <div className="flex items-end gap-2">
-              <Field label="Amount (XLM)">
-                <input className={inputCls} value={deposit} onChange={(e) => setDeposit(e.target.value)} inputMode="decimal" />
-              </Field>
-              <Button busy={busy === "deposit"} busyText="Depositing…" onClick={() => act("deposit", { action: "deposit", amountXlm: deposit }, `Deposited ${deposit} XLM.`)}>
-                Deposit
-              </Button>
-            </div>
-          </Panel>
-
-          <Panel title="Recent payouts" right={<button onClick={() => go("explorer")} className="text-sm text-mute hover:text-fg">See all</button>}>
-            <ul className="-my-2 divide-y divide-line">
-              {state.records.slice(0, 4).map((r) => (
-                <li key={r.id} className="flex items-center justify-between gap-3 py-2.5">
-                  <div className="min-w-0">
-                    <p className="truncate font-mono text-[13px] text-fg">{short(r.recipient, 5)}</p>
-                    <p className="text-xs text-dim">{when(r.timestamp)}</p>
-                  </div>
-                  <Veil commitment={r.commitment} />
-                </li>
-              ))}
-              {state.records.length === 0 && (
-                <li className="py-4 text-sm text-mute">
-                  No payouts yet. <button className="text-fg underline underline-offset-4" onClick={() => go("payouts")}>Make the first one</button>.
-                </li>
-              )}
-            </ul>
-          </Panel>
-        </div>
+        <Panel title="Fund the treasury" description="Moves XLM from the admin wallet into the contract.">
+          <div className="flex items-end gap-2">
+            <Field label="Amount (XLM)">
+              <input className={inputCls} value={deposit} onChange={(e) => setDeposit(e.target.value)} inputMode="decimal" />
+            </Field>
+            <Button busy={busy === "deposit"} busyText="Depositing…" onClick={() => act("deposit", { action: "deposit", amountXlm: deposit }, `Deposited ${deposit} XLM.`)}>
+              Deposit
+            </Button>
+          </div>
+          <p className="mt-4 text-sm leading-relaxed text-dim">
+            The treasury is an ordinary token balance on the contract address, so it is public. What the ledger below
+            does not show is who each payout was for, or what they did.
+          </p>
+        </Panel>
       </div>
+
+      <Panel
+        title="The ledger"
+        description="Every named payout this contract has made. The amount is on the chain; the seal is the receipt, and only the auditor's key opens it."
+        right={
+          <button onClick={() => go("explorer")} className="text-sm text-mute hover:text-fg">
+            Open the explorer
+          </button>
+        }
+      >
+        {state.records.length === 0 ? (
+          <p className="py-6 text-center text-sm text-mute">
+            No payouts yet.{" "}
+            <button className="text-fg underline underline-offset-4" onClick={() => go("payouts")}>
+              Make the first one
+            </button>
+            .
+          </p>
+        ) : (
+          <ul className="rows -my-3">
+            {state.records.slice(0, 6).map((r, i) => (
+              <li key={r.id} className="flex flex-wrap items-center gap-x-5 gap-y-2 py-3">
+                <span className="tnum w-8 shrink-0 font-mono text-xs text-dim">{String(r.id).padStart(3, "0")}</span>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate font-mono text-[13px] text-fg">
+                    {state.contractors.find((c) => c.address === r.recipient)?.name ?? short(r.recipient, 6)}
+                  </span>
+                  <span className="block text-xs text-dim">{when(r.timestamp)}</span>
+                </span>
+                <Veil commitment={r.commitment} delay={i * 60} />
+              </li>
+            ))}
+          </ul>
+        )}
+      </Panel>
     </div>
   );
 }

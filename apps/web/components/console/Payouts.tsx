@@ -85,7 +85,7 @@ function NamedPayouts({ state, wallet, refresh }: { state: AppState; wallet: Wal
         </div>
         <ul className="space-y-3 md:space-y-2">
           {rows.map((r, i) => (
-            <li key={i} className="grid grid-cols-2 gap-2 rounded-xl border border-line p-3 md:grid-cols-[2fr_1fr_1.4fr_1.4fr_2rem] md:gap-3 md:border-0 md:p-0">
+            <li key={i} className="grid grid-cols-2 gap-2 rounded-[var(--radius-sheet)] border border-line p-3 md:grid-cols-[2fr_1fr_1.4fr_1.4fr_2rem] md:gap-3 md:border-0 md:p-0">
               <select className={`${inputCls} col-span-2 md:col-span-1`} value={r.recipient} onChange={(e) => setRow(i, { recipient: e.target.value })} aria-label={`Recipient ${i + 1}`}>
                 {state.contractors.map((c) => <option key={c.name} value={c.name}>{c.name} ({short(c.address)})</option>)}
                 {!state.contractors.some((c) => c.name === r.recipient) && r.recipient && <option value={r.recipient}>{short(r.recipient)}</option>}

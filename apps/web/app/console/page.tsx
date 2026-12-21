@@ -7,10 +7,10 @@ import { Explorer } from "@/components/console/Explorer";
 import { Overview } from "@/components/console/Overview";
 import { Milestones } from "@/components/console/Milestones";
 import { Payouts } from "@/components/console/Payouts";
-import { ExtLink } from "@/components/ui";
+import { ExtLink, Freshness } from "@/components/ui";
 import { short } from "@/lib/format";
 import type { Wallet } from "@/lib/types";
-import { useAppState } from "@/lib/useAppState";
+import { AppStateProvider, useAppState } from "@/lib/state";
 import { connectFreighter } from "@/lib/wallet";
 
 const SECTIONS = [
@@ -38,8 +38,16 @@ function Icon({ id }: { id: Section }) {
   );
 }
 
-export default function Console() {
-  const { state, error, refresh } = useAppState();
+export default function ConsolePage() {
+  return (
+    <AppStateProvider>
+      <Console />
+    </AppStateProvider>
+  );
+}
+
+function Console() {
+  const { state, error, refresh, loading, readAt } = useAppState();
   const [section, setSection] = useState<Section>("overview");
   const [wallet, setWallet] = useState<Wallet>({ mode: "demo" });
   const [walletError, setWalletError] = useState<string | null>(null);
@@ -86,8 +94,10 @@ export default function Console() {
               key={s.id}
               onClick={() => go(s.id)}
               aria-current={section === s.id ? "page" : undefined}
-              className={`flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium whitespace-nowrap transition-colors ${
-                section === s.id ? "bg-card text-fg ring-1 ring-line" : "text-mute hover:bg-card/60 hover:text-fg"
+              className={`flex items-center gap-2.5 rounded-[var(--radius-control)] border-l-2 px-3 py-2 text-sm font-medium whitespace-nowrap transition-colors ${
+                section === s.id
+                  ? "border-l-fg bg-card text-fg"
+                  : "border-l-transparent text-mute hover:bg-card/60 hover:text-fg"
               }`}
             >
               <span className="hidden sm:inline-flex"><Icon id={s.id} /></span>
@@ -113,11 +123,12 @@ export default function Console() {
       <div className="min-w-0">
         <header className="flex flex-col gap-4 border-b border-line px-4 py-5 sm:px-8 md:flex-row md:items-end md:justify-between">
           <div>
-            <h1 className="text-2xl font-semibold tracking-[-0.02em] text-fg">{current.title}</h1>
-            <p className="mt-1 text-sm text-mute">{current.lead}</p>
+            <h1 className="text-[1.65rem] leading-tight font-semibold tracking-[-0.03em] text-fg">{current.title}</h1>
+            <p className="mt-1.5 max-w-[58ch] text-sm leading-relaxed text-mute">{current.lead}</p>
           </div>
-          <div className="flex flex-col gap-1.5 md:items-end">
-            <div className="flex w-full flex-col rounded-lg border border-line p-0.5 text-[13px] sm:flex-row md:w-auto" role="group" aria-label="Sign transactions with">
+          <div className="flex flex-col gap-2 md:items-end">
+            <Freshness readAt={readAt} loading={loading} onRefresh={() => void refresh()} />
+            <div className="flex w-full flex-col rounded-[var(--radius-control)] border border-line p-0.5 text-[13px] sm:flex-row md:w-auto" role="group" aria-label="Sign transactions with">
               <button
                 onClick={() => setWallet({ mode: "demo" })}
                 disabled={state ? !state.demo.wallet : false}
@@ -140,12 +151,12 @@ export default function Console() {
 
         <main className="px-4 py-6 sm:px-8 sm:py-8">
           {error && state && (
-            <p role="status" className="mb-6 rounded-xl border border-bad/40 bg-bad/10 px-4 py-3 text-sm text-red-100">
+            <p role="status" className="mb-6 rounded-[var(--radius-sheet)] border border-bad/40 bg-bad/10 px-4 py-3 text-sm text-red-100">
               Lost contact with Stellar Testnet ({error}). Showing the last state read; retrying every 15 seconds.
             </p>
           )}
           {!state ? (
-            <div className="rounded-2xl border border-line bg-card px-5 py-16 text-center text-mute">
+            <div className="rounded-[var(--radius-sheet)] border border-line bg-card px-5 py-16 text-center text-mute">
               {error ? `Stellar Testnet did not answer: ${error}. Retrying every 15 seconds.` : "Reading the contract on Stellar Testnet…"}
             </div>
           ) : section === "overview" ? (

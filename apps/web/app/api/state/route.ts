@@ -6,7 +6,8 @@ export const dynamic = "force-dynamic";
 export async function GET() {
   try {
     const op = operatorAddress();
-    const [config, treasury, records, policy, remaining, reserved, batches, milestones, fxVenues] = await Promise.all([
+    const [latest, config, treasury, records, policy, remaining, reserved, batches, milestones, fxVenues] = await Promise.all([
+      client.server.getLatestLedger(),
       client.getConfig(),
       client.treasuryBalance(),
       client.fetchPublicLedger(),
@@ -27,6 +28,9 @@ export async function GET() {
       }))
       .reverse();
     return Response.json({
+      // The ledger this snapshot was read at. /api/changes takes it back to say
+      // whether anything has happened since, so the browser can skip a read.
+      ledger: latest.sequence,
       contractId: network.contractId,
       explorerUrl: network.explorerUrl,
       config,

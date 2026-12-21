@@ -90,7 +90,7 @@ export default function Landing() {
             <h2 className="max-w-2xl text-3xl font-semibold tracking-[-0.025em] text-fg sm:text-[2.4rem] sm:leading-[1.1]">
               One transaction, four things happen.
             </h2>
-            <ol className="mt-12 grid gap-px overflow-hidden rounded-2xl border border-line bg-line sm:grid-cols-2 lg:grid-cols-4">
+            <ol className="mt-12 grid gap-px overflow-hidden rounded-[var(--radius-sheet)] border border-line bg-line sm:grid-cols-2 lg:grid-cols-4">
               {steps.map((s, i) => (
                 <li key={s.title} className="bg-bg p-6">
                   <span className="font-mono text-sm text-dim">{i + 1}</span>
@@ -126,11 +126,11 @@ export default function Landing() {
             </dl>
           </div>
           <div className="flex min-w-0 flex-col gap-4">
-            <figure className="overflow-hidden rounded-2xl border border-line bg-card">
+            <figure className="overflow-hidden rounded-[var(--radius-sheet)] border border-line bg-card">
               <figcaption className="border-b border-line px-4 py-2.5 text-[13px] text-mute">claude_desktop_config.json</figcaption>
               <pre className="overflow-x-auto p-4 font-mono text-[13px] leading-relaxed text-fg">{mcpConfig}</pre>
             </figure>
-            <figure className="overflow-hidden rounded-2xl border border-line bg-card">
+            <figure className="overflow-hidden rounded-[var(--radius-sheet)] border border-line bg-card">
               <figcaption className="border-b border-line px-4 py-2.5 text-[13px] text-mute">Example run of npm run demo:agent</figcaption>
               <pre className="overflow-x-auto p-4 font-mono text-[13px] leading-relaxed text-mute">
                 <span className="text-fg">budget</span>{"   20.00 XLM left today, 50.00 per payout\n"}
@@ -154,7 +154,7 @@ export default function Landing() {
                   and cannot learn from a VeilPay payout today.
                 </p>
               </div>
-              <dl className="divide-y divide-line overflow-hidden rounded-2xl border border-line bg-bg text-[15px]" aria-label="What the public can see for each payout">
+              <dl className="divide-y divide-line overflow-hidden rounded-[var(--radius-sheet)] border border-line bg-bg text-[15px]" aria-label="What the public can see for each payout">
                 {privacy.map(([what, how, t]) => (
                   <div key={what} className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-1 px-5 py-4 sm:grid-cols-[38%_1fr_auto]">
                     <dt className="font-medium text-fg">{what}</dt>

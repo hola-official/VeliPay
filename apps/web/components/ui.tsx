@@ -15,17 +15,17 @@ export function Panel({
   className?: string;
 }) {
   return (
-    <section className={`rounded-2xl border border-line bg-card ${className}`}>
+    <section className={`sheet ${className}`}>
       {(title || right) && (
-        <header className="flex flex-wrap items-start justify-between gap-3 border-b border-line px-5 py-4">
+        <header className="sheet-band flex flex-wrap items-start justify-between gap-3 px-5 py-3.5">
           <div>
-            {title && <h2 className="text-[15px] font-semibold text-fg">{title}</h2>}
-            {description && <p className="mt-0.5 text-sm text-mute">{description}</p>}
+            {title && <h2 className="t-sheet text-fg">{title}</h2>}
+            {description && <p className="mt-1 max-w-[62ch] text-sm leading-relaxed text-mute">{description}</p>}
           </div>
           {right}
         </header>
       )}
-      <div className="p-5">{children}</div>
+      <div className="sheet-ruled p-5">{children}</div>
     </section>
   );
 }
@@ -47,13 +47,14 @@ export function Button({ children, onClick, busy, busyText = "Waiting for Testne
     ghost: "border border-line text-fg hover:border-mute hover:bg-raised",
     danger: "border border-bad/40 text-bad hover:bg-bad/10",
   }[variant];
+  const radius = "rounded-[var(--radius-control)]";
   return (
     <button
       type={type}
       onClick={onClick}
       disabled={busy || disabled}
       aria-busy={busy || undefined}
-      className={`inline-flex h-10 items-center justify-center gap-2 rounded-lg px-4 text-sm font-semibold whitespace-nowrap transition-colors disabled:cursor-not-allowed disabled:opacity-45 ${styles} ${className}`}
+      className={`inline-flex h-10 items-center justify-center gap-2 ${radius} px-4 text-sm font-semibold whitespace-nowrap transition-colors disabled:cursor-not-allowed disabled:opacity-45 ${styles} ${className}`}
     >
       {busy && <span className="size-3 animate-spin rounded-full border-2 border-current border-r-transparent" aria-hidden />}
       {busy ? busyText : children}
@@ -62,7 +63,7 @@ export function Button({ children, onClick, busy, busyText = "Waiting for Testne
 }
 
 export const inputCls =
-  "h-10 w-full min-w-0 rounded-lg border border-line bg-bg px-3 font-mono text-sm text-fg outline-none transition-colors placeholder:text-dim focus:border-mute";
+  "h-10 w-full min-w-0 rounded-[var(--radius-control)] border border-line bg-bg px-3 font-mono text-sm text-fg outline-none transition-colors placeholder:text-dim focus:border-mute";
 
 export function Field({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) {
   return (
@@ -108,7 +109,7 @@ export function NoticeBar({ notice, explorer, onClose }: { notice: Notice; explo
   return (
     <div
       role={ok ? "status" : "alert"}
-      className={`settle flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border px-4 py-3 text-sm ${ok ? "border-line bg-raised text-fg" : "border-bad/40 bg-bad/10 text-red-100"}`}
+      className={`settle flex flex-wrap items-center gap-x-3 gap-y-1 rounded-[var(--radius-sheet)] border px-4 py-3 text-sm ${ok ? "border-line bg-raised text-fg" : "border-bad/40 bg-bad/10 text-red-100"}`}
     >
       <span className={`size-2 rounded-full ${ok ? "bg-fg" : "bg-bad"}`} aria-hidden />
       <span>{notice.text}</span>
@@ -190,5 +191,94 @@ export function Veil({ commitment, plain, delay = 0, size = "md", label = true }
       <span>{text}</span>
       {(label || !open) && <span className={`text-[11px] font-sans font-medium ${open ? "text-ok" : "text-mask/80"}`}>{open ? "Verified" : "Sealed"}</span>}
     </span>
+  );
+}
+
+/**
+ * A figure worth reading at a glance: the number large and in paper white, its
+ * name quiet underneath. The name goes below because the number is the thing
+ * you came to see.
+ */
+export function Figure({
+  value,
+  unit,
+  name,
+  note,
+  tone = "plain",
+}: {
+  value: string;
+  unit?: string;
+  name: string;
+  note?: React.ReactNode;
+  tone?: "plain" | "ok" | "mask" | "bad";
+}) {
+  const colour = { plain: "text-fg", ok: "text-ok", mask: "text-mask", bad: "text-bad" }[tone];
+  return (
+    <div className="min-w-0">
+      <p className={`tnum truncate font-mono text-[1.75rem] leading-none tracking-[-0.02em] ${colour}`}>
+        {value}
+        {unit && <span className="ml-1 text-[0.95rem] text-dim">{unit}</span>}
+      </p>
+      <p className="mt-2 text-[13px] text-mute">{name}</p>
+      {note && <p className="mt-1 text-xs leading-relaxed text-dim">{note}</p>}
+    </div>
+  );
+}
+
+/** One ledger line. Rows stack inside a `.rows` container, divided by hairlines. */
+export function Row({ children, className = "" }: { children: React.ReactNode; className?: string }) {
+  return <div className={`flex flex-wrap items-center gap-x-4 gap-y-1.5 py-3 ${className}`}>{children}</div>;
+}
+
+/**
+ * How fresh the numbers on screen are, and a way to re-read them now.
+ *
+ * The console reads the contract when something has actually happened rather
+ * than on a timer, so it has to say when it last looked -- otherwise a page
+ * that is correctly doing nothing is indistinguishable from a broken one.
+ */
+export function Freshness({
+  readAt,
+  loading,
+  onRefresh,
+}: {
+  readAt: number | null;
+  loading: boolean;
+  onRefresh: () => void;
+}) {
+  const [, setNow] = useState(0);
+  useEffect(() => {
+    const id = setInterval(() => setNow((n) => n + 1), 15_000);
+    return () => clearInterval(id);
+  }, []);
+
+  const ago = readAt ? Math.round((Date.now() - readAt) / 1000) : null;
+  const text =
+    loading && !readAt
+      ? "Reading the contract"
+      : loading
+        ? "Reading"
+        : ago === null
+          ? "Not read yet"
+          : ago < 45
+            ? "Up to date"
+            : ago < 5400
+              ? `Read ${Math.max(1, Math.round(ago / 60))} min ago`
+              : "Read a while ago";
+
+  return (
+    <button
+      onClick={onRefresh}
+      disabled={loading}
+      title="Read the contract again now"
+      className="inline-flex items-center gap-2 rounded-full border border-line px-2.5 py-1 text-xs text-mute transition-colors hover:border-mute hover:text-fg disabled:opacity-60"
+    >
+      <span
+        key={readAt ?? 0}
+        className={`size-1.5 rounded-full ${loading ? "bg-mute pulse-dot" : "bg-ok tick"}`}
+        aria-hidden
+      />
+      {text}
+    </button>
   );
 }

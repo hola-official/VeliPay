@@ -82,7 +82,7 @@ export default function ClaimPage() {
 
       <main className="mt-10 flex-1">
         {linkError ? (
-          <section className="rounded-2xl border border-line bg-card p-6">
+          <section className="rounded-[var(--radius-sheet)] border border-line bg-card p-6">
             <h1 className="text-xl font-semibold text-fg">This link can't be used</h1>
             <p className="mt-2 text-sm text-mute">{linkError}</p>
           </section>
@@ -108,7 +108,7 @@ export default function ClaimPage() {
             ) : !verified ? (
               <Box tone="bad" title="Damaged link">The amount in this link does not match the sealed payment. Ask the sender for the link again.</Box>
             ) : phase.step === "done" ? (
-              <section className="mt-8 rounded-2xl border border-ok/30 bg-ok/5 p-6">
+              <section className="mt-8 rounded-[var(--radius-sheet)] border border-ok/30 bg-ok/5 p-6">
                 <h2 className="text-lg font-semibold text-ok">Received</h2>
                 <p className="mt-1 text-sm text-fg">{amount} XLM is in <span className="font-mono">{short(phase.to, 6)}</span>.</p>
                 <ul className="mt-4 space-y-1.5 text-sm">
@@ -119,7 +119,7 @@ export default function ClaimPage() {
                 {dest === "passkey" && <p className="mt-4 text-xs text-dim">Your passkey opens this account again on any device it syncs to. Come back to this page and choose “Use my passkey”.</p>}
               </section>
             ) : (
-              <section className="mt-8 rounded-2xl border border-line bg-card">
+              <section className="mt-8 rounded-[var(--radius-sheet)] border border-line bg-card">
                 <div className="border-b border-line px-5 py-4">
                   <h2 className="text-[15px] font-semibold text-fg">Where should it go?</h2>
                   <p className="mt-0.5 text-sm text-mute">{status.sponsor ? "No fee. VeilPay pays the network fee for you." : "Gasless claims are off on this server."}</p>
@@ -178,7 +178,7 @@ export default function ClaimPage() {
 
 function Box({ tone, title, children }: { tone: "mute" | "bad"; title: string; children: React.ReactNode }) {
   return (
-    <section className={`mt-8 rounded-2xl border p-6 ${tone === "bad" ? "border-bad/40 bg-bad/5" : "border-line bg-card"}`}>
+    <section className={`mt-8 rounded-[var(--radius-sheet)] border p-6 ${tone === "bad" ? "border-bad/40 bg-bad/5" : "border-line bg-card"}`}>
       <h2 className={`text-lg font-semibold ${tone === "bad" ? "text-bad" : "text-fg"}`}>{title}</h2>
       <p className="mt-1 text-sm text-mute">{children}</p>
     </section>

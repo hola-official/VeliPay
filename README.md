@@ -106,7 +106,7 @@ All data is live from the Testnet contract.
 | `update_auditor_key(new_pubkey)` | admin | Rotate the auditor key; records keep their key version |
 | `get_audit_records`, `get_policy`, `get_remaining_budget`, `get_config`, `get_record_count`, `get_reserved`, `get_sealed_batches`, `get_batch_slots`, `get_slot`, `get_claim_digest`, `commit_amount`, `verify_batch_sum`, `get_milestone`, `get_milestones`, `get_milestone_count`, `get_attestation_digest`, `get_fx_venues`, `quote_fx_payout` | — | Reads |
 
-`max_per_tx` limits the whole batch, so splitting a payment doesn't get around it. `daily_cap` is a true rolling 24-hour window. Errors: `6` OperatorRevoked, `7` ExceedsMaxPerTx, `8` ExceedsDailyCap, `9` RecipientNotAllowed, `13` InsufficientTreasury, `16` AlreadyClaimed, `17` InvalidClaim, `18` ClaimExceedsBatch, `20` BatchExpired. The full list with hints is at `/docs#errors`.
+`max_per_tx` limits the whole batch, so splitting a payment doesn't get around it. `daily_cap` is a true rolling 24-hour window. Errors: `6` OperatorRevoked, `7` ExceedsMaxPerTx, `8` ExceedsDailyCap, `9` RecipientNotAllowed, `13` InsufficientTreasury, `16` AlreadyClaimed, `17` InvalidClaim, `18` ClaimExceedsBatch, `20` BatchExpired. The full list with hints is at `/docs/errors`.
 
 ## Sealed batches and claim links
 
@@ -155,6 +155,10 @@ Settling writes an ordinary audit record, so a milestone payment lands in the sa
 ```bash
 npm run demo:milestone   # commit, forge an attestation (refused), attest properly, pay; then the preimage kind
 ```
+
+## Testing it
+
+[`TESTING.md`](TESTING.md) walks through every feature: what it is in plain language, why it is built the way it is, and the exact commands to verify it, with what you should see. Start there if you are reviewing this.
 
 ## Paying in another currency
 
