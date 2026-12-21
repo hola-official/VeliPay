@@ -56,3 +56,34 @@ pub struct BatchClosed {
     pub batch_id: u32,
     pub released: i128,
 }
+
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct MilestoneCreated {
+    #[topic]
+    pub operator: Address,
+    #[topic]
+    pub recipient: Address,
+    pub milestone_id: u32,
+    /// Public by design: the agent's caps are checked against it, and the
+    /// contractor needs to see the money is reserved.
+    pub amount: i128,
+}
+
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct MilestoneSettled {
+    #[topic]
+    pub milestone_id: u32,
+    pub record_id: u32,
+    /// What released it. Lets anyone tie a payment to the delivered work.
+    pub artifact: BytesN<32>,
+}
+
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct MilestoneClosed {
+    #[topic]
+    pub milestone_id: u32,
+    pub released: i128,
+}

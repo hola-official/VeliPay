@@ -18,6 +18,7 @@ const toc = [
   ["sealed", "Sealed batches"],
   ["solvency", "Proving it adds up"],
   ["claims", "Gasless claims"],
+  ["milestones", "Pay on proof"],
   ["api", "Contract API"],
   ["sdk", "TypeScript SDK"],
   ["agents", "AI agents (MCP)"],
@@ -31,16 +32,22 @@ const api: [string, string, string][] = [
   ["set_spend_policy(operator, max_per_tx, daily_cap, allowed_recipients)", "admin", "Lets an operator pay. Re-setting keeps recent spend in the window."],
   ["revoke_operator(operator)", "admin", "Stops an operator immediately. Re-set the policy to reinstate."],
   ["deposit_treasury(from, amount)", "from", "Moves tokens into the contract treasury."],
-  ["withdraw_treasury(to, amount)", "admin", "Recovers free funds. Funds reserved for claim links cannot be withdrawn."],
+  ["withdraw_treasury(to, amount)", "admin", "Recovers free funds. Anything already promised — unclaimed slots, unsettled milestones — cannot be withdrawn."],
   ["execute_confidential_payout(operator, batch)", "operator", "Pays up to 20 known addresses and stores a sealed receipt for each."],
   ["create_sealed_batch(operator, total, slots, blinding_sum)", "operator", "Reserves a public total for up to 20 unnamed payees, one claim slot each. Refused unless the slots' hidden amounts sum to the total."],
   ["claim(slot_id, to, amount, blinding, signature)", "anyone", "Pays one slot to `to`. Authorized by the slot's one-time claim key, so a sponsor can submit it."],
   ["close_expired_batch(batch_id)", "admin", "After 30 days, releases a batch's unclaimed funds back to the free treasury."],
+  ["create_milestone(operator, recipient, amount, kind, expect, commitment, ciphertext)", "operator", "Commits money to one deliverable. Reserved and charged against the caps at once; pays only against a proof."],
+  ["settle_with_attestation(milestone_id, artifact, signature)", "anyone", "Releases a milestone with the named attestor's signature over the artifact. Pays the recipient fixed at creation."],
+  ["settle_with_preimage(milestone_id, artifact)", "anyone", "Releases a milestone by presenting the artifact itself."],
+  ["close_expired_milestone(milestone_id)", "admin", "After 90 days, returns an unproven milestone's funds to the free treasury."],
   ["update_auditor_key(new_pubkey)", "admin", "Rotates the auditor key. Old receipts keep their key version."],
   ["get_config · get_policy · get_remaining_budget", "read", "Contract settings, an operator's limits, and what it can still spend in the rolling 24 hours."],
   ["get_audit_records · get_record_count", "read", "Named payout records, 50 per page."],
-  ["get_reserved · get_batch_count · get_sealed_batches · get_sealed_batch · get_batch_slots · get_slot", "read", "Sealed batches, their slots and the total reserved for claims."],
+  ["get_reserved · get_batch_count · get_sealed_batches · get_sealed_batch · get_batch_slots · get_slot", "read", "Sealed batches, their slots, and everything promised and not yet paid."],
   ["get_claim_digest(slot_id, to)", "read", "The 32 bytes a claim key signs. Clients can also compute it locally."],
+  ["get_milestone · get_milestones · get_milestone_count", "read", "Committed milestones, what each awaits, and what released the ones already paid."],
+  ["get_attestation_digest(milestone_id, artifact)", "read", "The 32 bytes an attestor signs. Covers this contract and this milestone."],
   ["commit_amount(amount, blinding) · verify_batch_sum(batch_id)", "read", "The commitment for an (amount, blinding) pair, and a re-run of a batch's solvency check against stored state."],
 ];
 
@@ -163,6 +170,13 @@ ciphertext = ephPub(32) || nonce(12) || tag(16) || AES-256-GCM(plaintext)`}</Cod
             <H2 id="claims">Gasless claims and passkey wallets</H2>
             <P><C>claim</C> needs no account signature. The claimer&apos;s browser signs <C>sha256(domain ‖ contract ‖ slot ‖ to)</C> with the link&apos;s claim key, and the contract verifies it. Because the destination is inside the signature, a relayer cannot redirect the payment. VeilPay&apos;s sponsor account submits the transaction and pays the fee.</P>
             <P>Recipients without a wallet can use a passkey. With the WebAuthn PRF extension the passkey produces a stable secret, which is hashed into a Stellar key. The sponsor creates that account with sponsored reserves, so it starts with 0 XLM and costs the recipient nothing. The same passkey opens the account again on any device it syncs to. Freighter or any existing address also works.</P>
+
+            <H2 id="milestones">Pay on proof</H2>
+            <P>A milestone is money committed to one deliverable. <C>create_milestone</C> reserves the amount and charges it against the agent&apos;s caps immediately, so a contractor can see the money is there before starting work — and so no other payout can spend it meanwhile. It leaves the treasury only when a proof arrives.</P>
+            <P>The recipient is fixed when the milestone is created, and that single decision is what makes the rest safe: <C>settle_with_attestation</C> and <C>settle_with_preimage</C> need no authorization at all. A proof releases the money, but can never redirect it, so anyone may submit one — including a relayer paying the fee for a contractor with an empty account.</P>
+            <P>There are two kinds of proof, chosen per milestone. An <strong>attestation</strong> milestone stores an attestor&apos;s ed25519 public key, and releases on that attestor&apos;s signature over <C>sha256(domain ‖ contract ‖ milestone_id ‖ artifact)</C>. Because the digest names the contract and the milestone, a signature cannot be replayed onto another milestone or another deployment, and because it covers the artifact, a signature for one deliverable cannot release a milestone by presenting a different one. A <strong>preimage</strong> milestone stores <C>sha256(artifact)</C> and releases when the artifact is presented.</P>
+            <P>Be clear about what each one proves. An attestation is a named party vouching that the work landed — a CI bot signing a merged commit, an endpoint signing a receipt — and is only ever as good as that party&apos;s own check. A preimage proves that whoever submitted it knew the artifact, which is not the same as the work being done: treat it as a shared secret, and expect anyone who learns it to be able to trigger the payment. Prefer attestation when the distinction matters.</P>
+            <P>Settling writes an ordinary audit record, so a milestone payment appears in the same ledger as every other payout and the auditor needs no separate export. The artifact that released it is stored on the milestone, which ties a payment to the work it paid for. If no proof arrives within 90 days, the admin can return the funds to the free treasury with <C>close_expired_milestone</C>; the operator&apos;s spent budget is not refunded, because the money was withheld from other payouts for that whole window.</P>
 
             <H2 id="api">Contract API</H2>
             <div className="mt-5 overflow-x-auto rounded-xl border border-line">

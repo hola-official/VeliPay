@@ -40,10 +40,13 @@ mod types;
 mod test;
 #[cfg(test)]
 mod test_sealed;
+#[cfg(test)]
+mod test_milestones;
 
 pub use errors::Error;
 pub use types::{
-    AuditRecord, Config, PayoutItem, SealedBatch, SealedSlot, SlotRecord, SpendBucket, SpendPolicy,
+    AuditRecord, Config, Milestone, PayoutItem, ProofKind, SealedBatch, SealedSlot, SlotRecord,
+    SpendBucket, SpendPolicy,
 };
 
 use soroban_sdk::{
@@ -58,7 +61,14 @@ const SECS_PER_HOUR: u64 = 3600;
 const WINDOW_HOURS: u64 = 24;
 /// How long a claim link stays valid before the admin may release the funds.
 pub const CLAIM_WINDOW_SECS: u64 = 30 * 24 * 3600;
+/// How long a milestone waits for its proof before the admin may release it.
+pub const MILESTONE_WINDOW_SECS: u64 = 90 * 24 * 3600;
+/// Artifacts identify a deliverable — a commit id, a receipt id, a delivery
+/// hash — so they are small by nature. The cap keeps `settle_with_preimage`
+/// from being used to write arbitrary data into a transaction.
+pub const MAX_ARTIFACT_LEN: u32 = 128;
 const CLAIM_DOMAIN: &[u8] = b"veilpay-claim-v1";
+const ATTEST_DOMAIN: &[u8] = b"veilpay-attest-v1";
 
 #[contract]
 pub struct VeilPay;
@@ -151,7 +161,8 @@ impl VeilPay {
         }
         let token = TokenClient::new(&env, &config.token);
         let treasury = env.current_contract_address();
-        // Funds reserved for unclaimed sealed payouts cannot be withdrawn.
+        // Anything already promised cannot be withdrawn: unclaimed sealed slots
+        // and unsettled milestones are both counted in `Reserved`.
         if token.balance(&treasury) - storage::reserved(&env) < amount {
             return Err(Error::InsufficientTreasury);
         }
@@ -458,6 +469,201 @@ impl VeilPay {
         Ok(released)
     }
 
+    /// Commit money to one deliverable, payable only against a proof.
+    ///
+    /// The amount is reserved immediately and checked against the operator's
+    /// caps, so a contractor or agent can see the money is there before doing
+    /// the work. `kind` decides what `expect` means: an attestor's ed25519
+    /// public key, or `sha256(artifact)`. See `ProofKind`.
+    ///
+    /// The recipient is fixed here, which is what makes `settle_*` safe to
+    /// leave unauthenticated: a proof releases the money, but can never
+    /// redirect it.
+    pub fn create_milestone(
+        env: Env,
+        operator: Address,
+        recipient: Address,
+        amount: i128,
+        kind: ProofKind,
+        expect: BytesN<32>,
+        commitment: BytesN<32>,
+        ciphertext: Bytes,
+    ) -> Result<u32, Error> {
+        let config = storage::get_config(&env)?;
+        operator.require_auth();
+
+        let policy = storage::get_policy(&env, &operator)?;
+        if !policy.active {
+            return Err(Error::OperatorRevoked);
+        }
+        if amount <= 0 {
+            return Err(Error::InvalidAmount);
+        }
+        if ciphertext.is_empty() || ciphertext.len() > MAX_CIPHERTEXT_LEN {
+            return Err(Error::InvalidCiphertext);
+        }
+        // Milestones name their recipient, so the allowlist applies just as it
+        // does to a named payout.
+        if !policy.allowed_recipients.is_empty() && !policy.allowed_recipients.contains(&recipient) {
+            return Err(Error::RecipientNotAllowed);
+        }
+        if amount > policy.max_per_tx {
+            return Err(Error::ExceedsMaxPerTx);
+        }
+        let (buckets, spent) = Self::live_spend(&env, &operator);
+        if amount > policy.daily_cap.saturating_sub(spent) {
+            return Err(Error::ExceedsDailyCap);
+        }
+        let reserved = storage::reserved(&env);
+        let balance =
+            TokenClient::new(&env, &config.token).balance(&env.current_contract_address());
+        if balance - reserved < amount {
+            return Err(Error::InsufficientTreasury);
+        }
+
+        // Budget is spent when the money is committed, not when it is released:
+        // reserving it already denies it to every other payout.
+        Self::add_spend(&env, &operator, buckets, amount);
+        storage::set_reserved(&env, reserved + amount);
+
+        let id = storage::milestone_count(&env);
+        let now = env.ledger().timestamp();
+        storage::set_milestone(
+            &env,
+            &Milestone {
+                id,
+                operator: operator.clone(),
+                recipient: recipient.clone(),
+                amount,
+                kind,
+                expect,
+                commitment,
+                ciphertext,
+                auditor_key_version: config.auditor_key_version,
+                timestamp: now,
+                ledger: env.ledger().sequence(),
+                expires_at: now + MILESTONE_WINDOW_SECS,
+                settled: false,
+                closed: false,
+                artifact: BytesN::from_array(&env, &[0; 32]),
+                record_id: 0,
+            },
+        );
+        storage::set_milestone_count(&env, id + 1);
+        storage::extend_policy(&env, &operator);
+        storage::extend_instance(&env);
+
+        events::MilestoneCreated {
+            operator,
+            recipient,
+            milestone_id: id,
+            amount,
+        }
+        .publish(&env);
+        Ok(id)
+    }
+
+    /// Release a `Preimage` milestone by presenting the artifact itself.
+    ///
+    /// Needs no authorization: anyone holding the artifact can trigger the
+    /// payment, and it always pays the milestone's named recipient. Note what
+    /// this does and does not show — it proves the sender knew the artifact,
+    /// not that any work happened. Use `ProofKind::Attestation` when that
+    /// distinction matters.
+    pub fn settle_with_preimage(env: Env, milestone_id: u32, artifact: Bytes) -> Result<u32, Error> {
+        let mut milestone = Self::open_milestone(&env, milestone_id)?;
+        if milestone.kind != ProofKind::Preimage {
+            return Err(Error::WrongProofKind);
+        }
+        if artifact.is_empty() || artifact.len() > MAX_ARTIFACT_LEN {
+            return Err(Error::InvalidArtifact);
+        }
+        let digest = env.crypto().sha256(&artifact).to_bytes();
+        if digest != milestone.expect {
+            return Err(Error::ProofRejected);
+        }
+        Self::pay_milestone(&env, &mut milestone, digest)
+    }
+
+    /// Release an `Attestation` milestone with the attestor's signature over
+    /// `get_attestation_digest(milestone_id, artifact)`.
+    ///
+    /// The digest covers this contract and this milestone, so an attestation
+    /// cannot be replayed onto another milestone or another deployment. Needs
+    /// no authorization, so a relayer can submit it and pay the fee.
+    pub fn settle_with_attestation(
+        env: Env,
+        milestone_id: u32,
+        artifact: BytesN<32>,
+        signature: BytesN<64>,
+    ) -> Result<u32, Error> {
+        let mut milestone = Self::open_milestone(&env, milestone_id)?;
+        if milestone.kind != ProofKind::Attestation {
+            return Err(Error::WrongProofKind);
+        }
+        let digest: Bytes =
+            Self::get_attestation_digest(env.clone(), milestone_id, artifact.clone()).into();
+        // Traps on a bad signature.
+        env.crypto()
+            .ed25519_verify(&milestone.expect, &digest, &signature);
+        Self::pay_milestone(&env, &mut milestone, artifact)
+    }
+
+    /// The 32 bytes an attestor signs to release a milestone:
+    /// `sha256(domain ‖ contract ‖ milestone_id ‖ artifact)`.
+    pub fn get_attestation_digest(env: Env, milestone_id: u32, artifact: BytesN<32>) -> BytesN<32> {
+        let mut msg = Bytes::from_slice(&env, ATTEST_DOMAIN);
+        msg.append(&env.current_contract_address().to_xdr(&env));
+        msg.extend_from_array(&milestone_id.to_be_bytes());
+        msg.append(&artifact.into());
+        env.crypto().sha256(&msg).to_bytes()
+    }
+
+    /// After the window, return an unsettled milestone's funds to the free
+    /// treasury. The operator's spent budget is not refunded: the money was
+    /// withheld from other payouts for the whole window.
+    pub fn close_expired_milestone(env: Env, milestone_id: u32) -> Result<i128, Error> {
+        Self::require_admin(&env)?;
+        let mut milestone =
+            storage::get_milestone(&env, milestone_id).ok_or(Error::MilestoneNotFound)?;
+        if milestone.closed || milestone.settled {
+            return Ok(0);
+        }
+        if env.ledger().timestamp() <= milestone.expires_at {
+            return Err(Error::MilestoneNotExpired);
+        }
+        let released = milestone.amount;
+        milestone.closed = true;
+        storage::set_milestone(&env, &milestone);
+        storage::set_reserved(&env, storage::reserved(&env) - released);
+        events::MilestoneClosed {
+            milestone_id,
+            released,
+        }
+        .publish(&env);
+        Ok(released)
+    }
+
+    pub fn get_milestone(env: Env, milestone_id: u32) -> Result<Milestone, Error> {
+        storage::get_milestone(&env, milestone_id).ok_or(Error::MilestoneNotFound)
+    }
+
+    pub fn get_milestone_count(env: Env) -> u32 {
+        storage::milestone_count(&env)
+    }
+
+    pub fn get_milestones(env: Env, offset: u32, limit: u32) -> Vec<Milestone> {
+        let total = storage::milestone_count(&env);
+        let end = offset.saturating_add(limit.min(MAX_PAGE)).min(total);
+        let mut out = Vec::new(&env);
+        for id in offset..end {
+            if let Some(m) = storage::get_milestone(&env, id) {
+                out.push_back(m);
+            }
+        }
+        out
+    }
+
     pub fn update_auditor_key(env: Env, new_auditor_pubkey: BytesN<32>) -> Result<(), Error> {
         let mut config = Self::require_admin(&env)?;
         config.auditor_pubkey = new_auditor_pubkey;
@@ -575,6 +781,69 @@ impl VeilPay {
 }
 
 impl VeilPay {
+    /// A milestone that is still waiting for its proof.
+    fn open_milestone(env: &Env, milestone_id: u32) -> Result<Milestone, Error> {
+        let milestone =
+            storage::get_milestone(env, milestone_id).ok_or(Error::MilestoneNotFound)?;
+        if milestone.settled {
+            return Err(Error::AlreadySettled);
+        }
+        if milestone.closed || env.ledger().timestamp() > milestone.expires_at {
+            return Err(Error::MilestoneExpired);
+        }
+        Ok(milestone)
+    }
+
+    /// Settle a milestone whose proof has been accepted: write it to the audit
+    /// ledger, release the reservation and pay the recipient. Returns the new
+    /// audit record's id.
+    fn pay_milestone(
+        env: &Env,
+        milestone: &mut Milestone,
+        artifact: BytesN<32>,
+    ) -> Result<u32, Error> {
+        let config = storage::get_config(env)?;
+        let record_id = storage::record_count(env);
+
+        // Effects before interactions.
+        milestone.settled = true;
+        milestone.artifact = artifact.clone();
+        milestone.record_id = record_id;
+        storage::set_milestone(env, milestone);
+        storage::set_reserved(env, storage::reserved(env) - milestone.amount);
+
+        // A settled milestone is an ordinary payout as far as the auditor is
+        // concerned, so it joins the same ledger and needs no separate export.
+        storage::set_record(
+            env,
+            &AuditRecord {
+                id: record_id,
+                operator: milestone.operator.clone(),
+                recipient: milestone.recipient.clone(),
+                commitment: milestone.commitment.clone(),
+                ciphertext: milestone.ciphertext.clone(),
+                auditor_key_version: milestone.auditor_key_version,
+                timestamp: env.ledger().timestamp(),
+                ledger: env.ledger().sequence(),
+            },
+        );
+        storage::set_record_count(env, record_id + 1);
+        storage::extend_instance(env);
+
+        TokenClient::new(env, &config.token).transfer(
+            &env.current_contract_address(),
+            &milestone.recipient,
+            &milestone.amount,
+        );
+        events::MilestoneSettled {
+            milestone_id: milestone.id,
+            record_id,
+            artifact,
+        }
+        .publish(env);
+        Ok(record_id)
+    }
+
     fn add_spend(env: &Env, operator: &Address, mut buckets: Vec<SpendBucket>, total: i128) {
         let hour = env.ledger().timestamp() / SECS_PER_HOUR;
         match buckets.last() {

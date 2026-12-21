@@ -12,18 +12,21 @@ Teams want to let a payroll clerk or an AI agent pay contractors from a shared t
 - **Sealed batches.** A payroll run publishes one total. Who is paid and how much each stays off the ledger; each payee gets a private claim link instead.
 - **Pay people with no wallet, and no XLM.** A recipient opens their link, taps a passkey, and a sponsor creates their Stellar account with sponsored reserves. They hold zero XLM and pay no fee. `claim` takes no account signature: authority is the link's one-time ed25519 key signing over the destination, so a relayer cannot redirect the money.
 - **Proof that a sealed batch adds up.** Hiding the per-person amounts raises an obvious question: how does a payee know the batch is funded for *them*? Slot amounts are Pedersen commitments on BN254 G1, so the contract can add them without opening them, and it refuses any batch where `Σ commitments ≠ total·G + blinding_sum·H`. The hidden amounts are therefore proven to sum to the public total — spend caps enforced on figures the ledger cannot read — for about 46,500 CPU instructions against a 100,000,000 limit, with no proving system, no circuit and no trusted setup. Anyone can repeat the check: `verify_batch_sum` re-runs it on-chain and the Explorer re-runs it in the visitor's own browser.
-- **Built for agents.** An MCP server gives any MCP-capable agent `check_budget`, `pay_contractor` and `list_audit_receipts`. Over-limit payments come back as a contract rejection, with a hint and a `retryable` flag, that the agent can reason about.
+- **Pay on proof, not on trust.** Money can be committed to a single deliverable: the amount is reserved and charged against the agent's caps the moment it is promised, so a contractor can see it is there before starting, and no other payout can spend it meanwhile. It is released by a proof — either a named attestor's ed25519 signature over the finished artifact (a CI bot signing a merged commit, an endpoint signing an x402 receipt), or the artifact itself. The recipient is fixed when the milestone is created, so settling needs **no authorization at all**: a proof releases the money but can never redirect it, which is what lets a relayer submit it and pay the fee for someone with an empty account.
+- **Built for agents.** An MCP server gives any MCP-capable agent `check_budget`, `pay_contractor`, `list_audit_receipts`, `commit_milestone`, `prove_milestone` and `list_milestones`. Over-limit payments come back as a contract rejection, with a hint and a `retryable` flag, that the agent can reason about.
 - **One-click judging.** The web app has a pre-funded Testnet demo wallet (signed server-side, keys never reach the browser) as well as Freighter.
 
 ## What's live
 - Contract on Testnet, with deploy, payout, revoke, sealed-batch, gasless-claim and agent transactions in [DEPLOYMENTS.md](DEPLOYMENTS.md) — including the calls the contract *rejected*.
-- 38 contract tests, 17 SDK tests, CI on every push.
+- 57 contract tests, 24 SDK tests, CI on every push.
 
 ## Honest scope
 - **Named payouts do not hide amounts.** Settlement goes through the standard XLM asset contract, whose `transfer` event shows the amount; a contract test documents exactly this. What is private there is the receipt: role, invoice, memo.
 - **Sealed batches do hide the salary split**, and only the batch total is public. When one payee claims, that slot's amount and destination become public — and reveal nothing about the other slots.
 - **The treasury balance is public.** It is an ordinary token balance on the contract address. We do not claim a hidden treasury.
 - **The sum check constrains the sum, not each part.** A malicious employer could commit a slot to a value outside the payable range so the arithmetic still balances; that slot is then unclaimable rather than profitable, and `remaining` still caps the batch. Closing it properly needs a per-slot range proof — Groth16 over BN254, which Soroban verifies cheaply — and that is the next milestone, together with nullifier claims so the chain cannot tell which slot was claimed.
+- **A proof is only as good as what is behind it.** An attestation says a named party vouched that the work landed — no more than that party's own check is worth. A preimage proves only that whoever submitted it knew the artifact, not that anything was delivered; it is a shared secret, and anyone who learns it can trigger the payment. We offer both because both match real workflows, and we say which is which in the UI and in the agent guide rather than calling either one "proof of work".
+- **Milestone amounts are public.** The amount is a call argument and a token transfer at settlement. What stays private is the deliverable, role and invoice, in the sealed receipt.
 - **Fully hidden amounts** need a confidential token as the settlement layer. We evaluated OpenZeppelin's `stellar-confidential` (v0.8.0): its spender allowances map directly onto VeilPay's agent caps, but it ships no client implementation, and the only public TypeScript client targets the earlier preview circuits, so its proofs would be rejected. A trustworthy integration did not fit the hackathon window.
 
 ## Tech
@@ -35,9 +38,10 @@ Soroban (Rust, soroban-sdk 30; BN254 host functions for the commitment arithmeti
 3. **Cap enforcement (25s).** Enter 51 XLM. The preview warns; submitting fails with `ExceedsMaxPerTx (#7)` from the contract. Click "Revoke agent now", try again, get `OperatorRevoked (#6)`. Reinstate.
 4. **Sealed payroll and a wallet-less claim (45s).** Switch Payouts to "Sealed, with claim links" and pay three people. The chain shows one total and three sealed strips. Open one claim link in a fresh browser, tap the passkey, and watch the money arrive in an account that never held a single XLM.
 5. **The proof (25s).** On the Explorer, point at "Sealed amounts add up to the total — checked in your browser". Then show the terminal: `npm run demo:sealed` ends by trying to create a batch whose slots promise 8 XLM while declaring 5, and the contract rejects it with `BatchNotBalanced (#22)`. Nobody can over-promise a payroll, and nobody had to reveal a salary to prove it.
-6. **Agent (20s).** `npm run demo:agent`: budget check, a paid payout with a tx link, then an over-cap payout rejected by the contract.
-7. **Auditor (20s).** Click "Load Demo Auditor View Key". Receipts unscramble into amounts, each marked verified against its on-chain commitment. Export the tax CSV.
-8. **Close (10s).** Live on Testnet, open source, MCP-ready. Next: per-slot range proofs and confidential-token settlement.
+6. **Pay on proof (25s).** On Milestones, commit 3 XLM to "Ship the claim page" with a generated attestor. Overview shows the treasury reserved while nothing has been paid. Then `npm run demo:milestone`: a forged attestation is refused on-chain, the attestor's real signature over the artifact pays the contractor, and the receipt lands in the same auditor ledger.
+7. **Agent (20s).** `npm run demo:agent`: budget check, a paid payout with a tx link, then an over-cap payout rejected by the contract.
+8. **Auditor (20s).** Click "Load Demo Auditor View Key". Receipts unscramble into amounts, each marked verified against its on-chain commitment. Export the tax CSV.
+9. **Close (10s).** Live on Testnet, open source, MCP-ready. Next: per-slot range proofs and confidential-token settlement.
 
 ## Links
 - Repo: <add GitHub URL>

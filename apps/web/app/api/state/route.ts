@@ -6,7 +6,7 @@ export const dynamic = "force-dynamic";
 export async function GET() {
   try {
     const op = operatorAddress();
-    const [config, treasury, records, policy, remaining, reserved, batches] = await Promise.all([
+    const [config, treasury, records, policy, remaining, reserved, batches, milestones] = await Promise.all([
       client.getConfig(),
       client.treasuryBalance(),
       client.fetchPublicLedger(),
@@ -14,6 +14,7 @@ export async function GET() {
       op ? client.getRemainingBudget(op).catch(() => 0n) : 0n,
       client.getReserved(),
       client.getBatchCount().then((n) => client.getSealedBatches(Math.max(0, n - 10), 10)),
+      client.getMilestoneCount().then((n) => client.fetchMilestones(Math.max(0, n - 20), 20)),
     ]);
     const slots = await Promise.all(batches.map((b) => client.getBatchSlots(b.id)));
     const sealed = batches
@@ -31,6 +32,7 @@ export async function GET() {
       treasuryXlm: xlm(treasury),
       reservedXlm: xlm(reserved),
       sealed,
+      milestones: milestones.map((m) => ({ ...m, amount: m.amount.toString() })).reverse(),
       operator: {
         address: op,
         policy: policy && {

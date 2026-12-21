@@ -110,3 +110,51 @@ pub struct SlotRecord {
     pub ciphertext: Bytes,
     pub claimed: bool,
 }
+
+/// How a milestone proves the work was delivered.
+#[contracttype]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ProofKind {
+    /// `expect` is an attestor's ed25519 public key. Releasing the money needs
+    /// that attestor's signature over the artifact — a named party vouches that
+    /// the work landed, e.g. a CI bot signing a merged commit.
+    Attestation = 0,
+    /// `expect` is `sha256(artifact)`. Presenting the artifact releases the
+    /// money. Simpler, but it only proves the sender knew the artifact: treat
+    /// it as a shared secret, not as evidence that anything was delivered.
+    Preimage = 1,
+}
+
+/// Money committed to one deliverable, released when its proof arrives.
+///
+/// The recipient is fixed when the milestone is created, so a proof can never
+/// redirect the payment: anyone may submit the proof, and it always pays the
+/// recipient named here.
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Milestone {
+    pub id: u32,
+    pub operator: Address,
+    pub recipient: Address,
+    /// Public. Reserved from the treasury when the milestone is created, so a
+    /// contractor can see the money is there before starting work.
+    pub amount: i128,
+    pub kind: ProofKind,
+    /// An attestor public key, or `sha256(artifact)`. See `ProofKind`.
+    pub expect: BytesN<32>,
+    /// Salted hash of the receipt, as for a named payout.
+    pub commitment: BytesN<32>,
+    /// Receipt (deliverable, role, invoice) encrypted to the auditor.
+    pub ciphertext: Bytes,
+    pub auditor_key_version: u32,
+    pub timestamp: u64,
+    pub ledger: u32,
+    /// After this, the admin may release the reservation back to the treasury.
+    pub expires_at: u64,
+    pub settled: bool,
+    pub closed: bool,
+    /// The artifact that released it, kept as an audit trail. Zero until settled.
+    pub artifact: BytesN<32>,
+    /// Record id written to the audit ledger on settlement. Zero until settled.
+    pub record_id: u32,
+}

@@ -1,5 +1,5 @@
 // Server-only helpers. Testnet secrets never leave these route handlers.
-import { fromStroops, keypairSigner, TESTNET, toStroops, VeilPayClient, VeilPayError, type Signer } from "@veilpay/sdk";
+import { fromStroops, keypairSigner, sealReceipt, TESTNET, toStroops, VeilPayClient, VeilPayError, type Signer } from "@veilpay/sdk";
 
 export const network = { ...TESTNET, contractId: process.env.VEILPAY_CONTRACT_ID || TESTNET.contractId };
 export const client = new VeilPayClient(network);
@@ -26,7 +26,21 @@ export type ActionBody =
       totalStroops: string;
       slots: { commitment: string; claim_key: string; ciphertext: string }[];
       blindingSum: string;
-    };
+    }
+  | {
+      action: "milestone";
+      recipient: string;
+      amountXlm: string;
+      kind: "attestation" | "preimage";
+      /** An attestor ed25519 public key, or sha256(artifact). */
+      expect: string;
+      role: string;
+      deliverable: string;
+    }
+  /** Releases a preimage milestone by presenting the artifact bytes. */
+  | { action: "settle-preimage"; milestoneId: number; artifact: string }
+  /** Releases an attestation milestone with the attestor's signature. */
+  | { action: "settle-attestation"; milestoneId: number; artifact: string; signature: string };
 
 const HEX32 = /^[0-9a-f]{64}$/;
 const HEX64 = /^[0-9a-f]{128}$/;
@@ -41,6 +55,12 @@ const resolve = (r: string) => {
 };
 
 export class BadRequest extends Error {}
+
+const milestoneId = (v: unknown) => {
+  const n = Number(v);
+  if (!Number.isInteger(n) || n < 0) throw new BadRequest("invalid milestone id");
+  return n;
+};
 
 /** Contract method and arguments for an action, with `source` as the signing account. */
 export async function toCall(body: ActionBody, source: string) {
@@ -91,6 +111,53 @@ export async function toCall(body: ActionBody, source: string) {
         },
       };
     }
+    case "milestone": {
+      if (body.kind !== "attestation" && body.kind !== "preimage") throw new BadRequest("unknown proof kind");
+      if (!HEX32.test(String(body.expect)))
+        throw new BadRequest(body.kind === "attestation" ? "invalid attestor public key" : "invalid artifact hash");
+      const amount = toStroops(body.amountXlm);
+      const recipient = resolve(body.recipient);
+      const sealed = sealReceipt((await client.getConfig()).auditor_pubkey, {
+        recipient,
+        amount: amount.toString(),
+        role: String(body.role || "Contractor").slice(0, 64),
+        invoiceId: `MS-${Date.now()}`,
+        deliverable: String(body.deliverable || "").slice(0, 200),
+        timestamp: Math.floor(Date.now() / 1000),
+      });
+      return {
+        method: "create_milestone" as const,
+        args: {
+          operator: source,
+          recipient,
+          amount,
+          // ProofKind is a u32 on the wire: Attestation = 0, Preimage = 1.
+          kind: body.kind === "preimage" ? 1 : 0,
+          expect: Buffer.from(body.expect, "hex"),
+          commitment: Buffer.from(sealed.commitment, "hex"),
+          ciphertext: Buffer.from(sealed.ciphertext, "hex"),
+        },
+      };
+    }
+    case "settle-preimage": {
+      if (!isHex(body.artifact, 128)) throw new BadRequest("an artifact must be 1 to 128 bytes");
+      return {
+        method: "settle_with_preimage" as const,
+        args: { milestone_id: milestoneId(body.milestoneId), artifact: Buffer.from(body.artifact, "hex") },
+      };
+    }
+    case "settle-attestation": {
+      if (!HEX32.test(String(body.artifact))) throw new BadRequest("an artifact id must be 32 bytes");
+      if (!/^[0-9a-f]{128}$/.test(String(body.signature))) throw new BadRequest("an attestation must be 64 bytes");
+      return {
+        method: "settle_with_attestation" as const,
+        args: {
+          milestone_id: milestoneId(body.milestoneId),
+          artifact: Buffer.from(body.artifact, "hex"),
+          signature: Buffer.from(body.signature, "hex"),
+        },
+      };
+    }
     case "revoke":
       return { method: "revoke_operator" as const, args: { operator: body.operator || operatorAddress() } };
     default:
@@ -99,7 +166,14 @@ export async function toCall(body: ActionBody, source: string) {
 }
 
 /** Which demo account signs an action: the operator pays, the admin governs. */
-export const demoSignerFor = (action: ActionBody["action"]) => (action === "payout" || action === "sealed" ? demoOperator() : demoAdmin());
+export const demoSignerFor = (action: ActionBody["action"]) =>
+  action === "payout" || action === "sealed" || action === "milestone"
+    ? demoOperator()
+    : // Settling needs no authority at all: the proof is the authority, and the
+      // recipient is fixed. The sponsor relays it so a contractor pays no fee.
+      action === "settle-preimage" || action === "settle-attestation"
+      ? (sponsor() ?? demoOperator())
+      : demoAdmin();
 
 export function errorResponse(e: unknown) {
   if (e instanceof VeilPayError) return Response.json({ error: e.name, code: e.code, message: e.message, hint: e.hint }, { status: 422 });

@@ -30,6 +30,28 @@ export type SealedBatch = {
   slots: SlotRecord[];
 };
 
+export type Milestone = {
+  id: number;
+  operator: string;
+  recipient: string;
+  /** Stroops, as a decimal string. */
+  amount: string;
+  kind: "attestation" | "preimage";
+  /** An attestor ed25519 public key, or sha256(artifact), per kind. */
+  expect: string;
+  commitment: string;
+  ciphertext: string;
+  auditor_key_version: number;
+  timestamp: number;
+  ledger: number;
+  expires_at: number;
+  settled: boolean;
+  closed: boolean;
+  /** The artifact that released it; all zeroes until settled. */
+  artifact: string;
+  record_id: number;
+};
+
 export type AppState = {
   contractId: string;
   explorerUrl: string;
@@ -37,6 +59,7 @@ export type AppState = {
   treasuryXlm: string;
   reservedXlm: string;
   sealed: SealedBatch[];
+  milestones: Milestone[];
   operator: {
     address: string;
     policy: { maxPerTxXlm: string; dailyCapXlm: string; allowed: string[]; active: boolean } | null;

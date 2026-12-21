@@ -2,7 +2,7 @@ use soroban_sdk::{contracttype, Address, Env, Vec};
 
 use crate::{
     errors::Error,
-    types::{AuditRecord, Config, SealedBatch, SlotRecord, SpendBucket, SpendPolicy},
+    types::{AuditRecord, Config, Milestone, SealedBatch, SlotRecord, SpendBucket, SpendPolicy},
 };
 
 const DAY_IN_LEDGERS: u32 = 17_280; // 5s ledgers
@@ -17,12 +17,16 @@ pub enum DataKey {
     Policy(Address),
     Spend(Address),
     Record(u32),
-    /// Sum of all unclaimed sealed-batch funds. Always <= treasury balance.
+    /// Everything already promised and not yet paid: unclaimed sealed-batch
+    /// slots and unsettled milestones. Always <= treasury balance.
     Reserved,
     BatchCount,
     Batch(u32),
     SlotCount,
     Slot(u32),
+    MilestoneCount,
+    /// Funds committed to a deliverable; counted in `Reserved` until settled.
+    Milestone(u32),
 }
 
 pub fn has_config(env: &Env) -> bool {
@@ -151,5 +155,23 @@ pub fn get_slot(env: &Env, id: u32) -> Option<SlotRecord> {
 pub fn set_slot(env: &Env, slot: &SlotRecord) {
     let key = DataKey::Slot(slot.id);
     env.storage().persistent().set(&key, slot);
+    extend(env, &key);
+}
+
+pub fn milestone_count(env: &Env) -> u32 {
+    instance_u32(env, &DataKey::MilestoneCount)
+}
+
+pub fn set_milestone_count(env: &Env, n: u32) {
+    env.storage().instance().set(&DataKey::MilestoneCount, &n);
+}
+
+pub fn get_milestone(env: &Env, id: u32) -> Option<Milestone> {
+    env.storage().persistent().get(&DataKey::Milestone(id))
+}
+
+pub fn set_milestone(env: &Env, milestone: &Milestone) {
+    let key = DataKey::Milestone(milestone.id);
+    env.storage().persistent().set(&key, milestone);
     extend(env, &key);
 }

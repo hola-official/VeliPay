@@ -142,6 +142,51 @@ profitable. A per-slot range proof is the next milestone.
 
 ---
 
+## Milestones, end to end
+
+A milestone is money committed to one deliverable before the work exists.
+
+```
+  employer / agent                      contract                      whoever proves it
+  ----------------                      --------                      -----------------
+  pick the proof:                 create_milestone
+   attestor pubkey, or     ->      caps checked on the amount
+   sha256(artifact)                 amount -> Reserved            the contractor can now see
+                                    receipt sealed to auditor     the money is there
+                                          |
+                                          |  up to 90 days
+                                          v
+  attestor signs the        ->    settle_with_attestation   <-    anyone may submit it:
+   artifact (CI, x402, ...)        verify ed25519 over              a relayer, the payee,
+                                   sha256(domain | contract |       the agent that committed
+                                     milestone_id | artifact)       it. No auth is required.
+  or present the artifact   ->    settle_with_preimage
+                                   sha256(artifact) == expect
+                                          |
+                                          v
+                                   pay the recipient fixed at creation
+                                   write an ordinary AuditRecord
+                                   keep the releasing artifact
+```
+
+The recipient is fixed when the milestone is created, and every other property
+follows from that. Settling needs no authorization, because a proof can release
+the money but never redirect it — so a contractor with an empty account can have
+a relayer submit the proof and pay the fee, exactly as with a claim link.
+
+The two kinds of proof differ in what they are worth, not in how they are
+checked. An attestation is a named party vouching that the work landed; its
+value is that party's own diligence and nothing more. A preimage proves the
+submitter knew the artifact, which is weaker than it looks: it is a shared
+secret, and anyone who learns it can trigger the payment. Both are offered
+because both match real workflows, and the UI and agent guide say which is
+which rather than presenting either as proof of work.
+
+Because settlement writes the same `AuditRecord` as a named payout, a milestone
+needs no separate auditor path: one view key still opens the whole ledger.
+
+---
+
 ## Failure modes
 
 | What happens | What the user sees | Why it is safe |
@@ -159,6 +204,11 @@ profitable. A per-slot range proof is the next milestone.
 | Slots promise more than the batch total | `ClaimExceedsBatch (#18)` for the overflow | `remaining` never goes below zero, so a batch never pays more than it reserved |
 | Link never claimed | After 30 days, `BatchExpired (#20)`; admin calls `close_expired_batch` | Funds stay reserved until released, never lost |
 | Admin tries to withdraw reserved funds | `InsufficientTreasury (#13)` | Withdrawals and payouts use `balance − reserved` |
+| Forged or borrowed attestation | The signature check traps | The digest names the contract, the milestone and the artifact, so nothing can be replayed |
+| Wrong artifact for a milestone | `ProofRejected (#26)` | Compared to the stored `expect` before any money moves |
+| The wrong kind of proof | `WrongProofKind (#27)` | Each settle method checks the milestone's own kind |
+| A proof arrives twice | `AlreadySettled (#25)` | Settled before the transfer, like a claimed slot |
+| A milestone is never proven | After 90 days, `MilestoneExpired (#28)`; admin calls `close_expired_milestone` | Funds stay reserved until released, never lost |
 
 ---
 
@@ -175,6 +225,9 @@ profitable. A per-slot range proof is the next milestone.
 | Sealed batch: who is paid, and each amount | No, until claimed |
 | Claimed slot: amount, destination, which batch | **Yes**, in the claim's transfer. No name, role or invoice. |
 | Which slot a claimer used | Yes today. Hiding it needs a ZK nullifier scheme (next milestone). |
+| Milestone: amount and recipient | Yes. The amount is a call argument and a SAC transfer at settlement |
+| Milestone: deliverable, role, invoice | No, encrypted to the auditor |
+| Milestone: what released it | Yes, the artifact is stored on purpose, so a payment can be tied to the work |
 
 Hiding amounts needs confidential-token settlement (OpenZeppelin
 `stellar-confidential`). Its spender allowances map directly onto VeilPay's

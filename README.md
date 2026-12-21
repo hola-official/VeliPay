@@ -8,7 +8,7 @@ Companies, DAOs and AI agents need to pay people from a shared treasury without 
 
 Those per-person amounts are hidden, but they are not unchecked: each is a Pedersen commitment, and the contract **adds the commitments up and refuses any batch whose hidden amounts do not sum to the total it reserves** — spend caps enforced on figures the ledger cannot read. Anyone can re-run that check, and it needs no proving system or trusted setup.
 
-**Live on Stellar Testnet:** [`CCKJ65K3CRXOLRSTBRG5AA4VXCT5AJHETU5WVCZTQH6C33TARVFYEBIB`](https://stellar.expert/explorer/testnet/contract/CCKJ65K3CRXOLRSTBRG5AA4VXCT5AJHETU5WVCZTQH6C33TARVFYEBIB). Accounts and transaction hashes are in [DEPLOYMENTS.md](DEPLOYMENTS.md).
+**Live on Stellar Testnet:** [`CADPNI3MEF5MEKDMNJZUHXJQJQZJMBIZEL4Q7ZWPMEFMJKR2I5C7QWU5`](https://stellar.expert/explorer/testnet/contract/CADPNI3MEF5MEKDMNJZUHXJQJQZJMBIZEL4Q7ZWPMEFMJKR2I5C7QWU5). Accounts and transaction hashes are in [DEPLOYMENTS.md](DEPLOYMENTS.md).
 
 ## Quickstart
 
@@ -75,7 +75,7 @@ All data is live from the Testnet contract.
 | That the sealed amounts sum to the batch total | Checked on-chain against the commitments | Yes — provable by anyone, and reveals no amount |
 | Claimed slot: amount, destination, slot→batch | The claim's XLM transfer | **Yes**, but no name, role or invoice |
 | Claim key (one-time ed25519) | Only in the claim link's URL fragment | No, never sent to the server |
-| Treasury balance and amount reserved for claims | Contract state | Yes |
+| Treasury balance and the amount already promised | Contract state | Yes |
 | Role, invoice id, timestamp, salt | Encrypted receipt stored on-chain | No, only the auditor key opens it |
 | Receipt commitment (sha256) | Stored on-chain | Yes, but reveals nothing without the receipt |
 | Receipt encryption | Client (SDK, web server or agent) | — |
@@ -97,8 +97,12 @@ All data is live from the Testnet contract.
 | `create_sealed_batch(operator, total, slots, blinding_sum)` | operator | Reserve a public total for up to 20 unnamed payees (commitment + one-time claim key each). Refused unless the hidden amounts sum to the total |
 | `claim(slot_id, to, amount, blinding, signature)` | nobody (claim-key signature) | Pay one slot; a sponsor submits and pays the fee |
 | `close_expired_batch(batch_id)` | admin | After 30 days, release unclaimed funds |
+| `create_milestone(operator, recipient, amount, kind, expect, commitment, ciphertext)` | operator | Commit money to one deliverable; reserved and capped at once, paid only against a proof |
+| `settle_with_attestation(milestone_id, artifact, signature)` | nobody (attestor signature) | Release a milestone on the named attestor's signature over the artifact |
+| `settle_with_preimage(milestone_id, artifact)` | nobody (the artifact is the proof) | Release a milestone by presenting the artifact itself |
+| `close_expired_milestone(milestone_id)` | admin | After 90 days, return an unproven milestone's funds to the treasury |
 | `update_auditor_key(new_pubkey)` | admin | Rotate the auditor key; records keep their key version |
-| `get_audit_records`, `get_policy`, `get_remaining_budget`, `get_config`, `get_record_count`, `get_reserved`, `get_sealed_batches`, `get_batch_slots`, `get_slot`, `get_claim_digest`, `commit_amount`, `verify_batch_sum` | — | Reads |
+| `get_audit_records`, `get_policy`, `get_remaining_budget`, `get_config`, `get_record_count`, `get_reserved`, `get_sealed_batches`, `get_batch_slots`, `get_slot`, `get_claim_digest`, `commit_amount`, `verify_batch_sum`, `get_milestone`, `get_milestones`, `get_milestone_count`, `get_attestation_digest` | — | Reads |
 
 `max_per_tx` limits the whole batch, so splitting a payment doesn't get around it. `daily_cap` is a true rolling 24-hour window. Errors: `6` OperatorRevoked, `7` ExceedsMaxPerTx, `8` ExceedsDailyCap, `9` RecipientNotAllowed, `13` InsufficientTreasury, `16` AlreadyClaimed, `17` InvalidClaim, `18` ClaimExceedsBatch, `20` BatchExpired. The full list with hints is at `/docs#errors`.
 
@@ -129,6 +133,27 @@ This costs about 46,500 CPU instructions for a full 20-slot batch, against a 100
 
 **What this does not prove.** The check constrains the sum, not each part. A malicious employer could commit a slot to a field element outside the sensible range so the arithmetic still balances; that slot is then unclaimable rather than profitable, since the value is not representable as a payout and `remaining` still caps the batch. Closing it properly needs a per-slot range proof, which is the next piece of work.
 
+## Pay-on-proof milestones
+
+A milestone is money committed to one deliverable. `create_milestone` reserves the amount and charges it against the agent's caps immediately, so a contractor can see the money is there before starting and no other payout can spend it meanwhile. It leaves the treasury only when a proof arrives.
+
+The recipient is fixed at creation, and that is what makes the rest safe: settling needs **no authorization at all**. A proof releases the money but can never redirect it, so anyone may submit one — including a relayer paying the fee for a contractor with an empty account.
+
+Two kinds of proof, chosen per milestone:
+
+| Kind | `expect` stores | Released by | What it actually proves |
+|---|---|---|---|
+| `Attestation` | an attestor's ed25519 public key | that attestor's signature over `sha256("veilpay-attest-v1" ‖ contract ‖ milestone_id ‖ artifact)` | a named party vouches the work landed — as good as that party's own check, no better |
+| `Preimage` | `sha256(artifact)` | presenting the artifact | that the sender knew the artifact. **Not** that any work was delivered |
+
+The digest names the contract and the milestone, so an attestation cannot be replayed onto another milestone or another deployment, and it covers the artifact, so a signature for one deliverable cannot release a milestone by presenting another. Prefer attestation where the distinction matters; a preimage is a shared secret, and anyone who learns it can trigger the payment.
+
+Settling writes an ordinary audit record, so a milestone payment lands in the same ledger as every other payout and the auditor needs no separate export. The artifact that released it is stored on the milestone, tying the payment to the work. Unproven after 90 days, the admin reclaims the funds with `close_expired_milestone`; the operator's spent budget is not refunded, because the money was withheld from other payouts for that whole window.
+
+```bash
+npm run demo:milestone   # commit, forge an attestation (refused), attest properly, pay; then the preimage kind
+```
+
 ## Receipt format v1
 
 Plaintext is JSON `{ recipient, amount, role, invoiceId, timestamp, salt }`. The commitment is `sha256(plaintext)`. The receipt is encrypted with an ephemeral X25519 key, HKDF-SHA256 (`veilpay-receipt-v1`) and AES-256-GCM, laid out as `ephPub ‖ nonce ‖ tag ‖ ciphertext`.
@@ -139,7 +164,7 @@ Plaintext is JSON `{ recipient, amount, role, invoiceId, timestamp, salt }`. The
 { "mcpServers": { "veilpay": { "command": "node", "args": ["packages/mcp-server/dist/mcp.js"] } } }
 ```
 
-Tools: `check_budget`, `pay_contractor`, `list_audit_receipts`. A payment over the agent's caps comes back as `status: "rejected_by_contract"` with the contract's error code.
+Tools: `check_budget`, `pay_contractor`, `list_audit_receipts`, `commit_milestone`, `prove_milestone`, `list_milestones`. A payment over the agent's caps comes back as `status: "rejected_by_contract"` with the contract's error code.
 
 ## Security notes
 

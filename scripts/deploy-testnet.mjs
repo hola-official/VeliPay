@@ -139,7 +139,16 @@ function open(record) {
 // --- deploy ---
 const txs = [];
 const token = must(["contract", "id", "asset", "--asset", "native", ...NET]).out;
-const dep = must(["contract", "deploy", "--wasm", WASM, "--source", "veilpay-admin", ...NET]);
+// Upload and instantiate as two steps rather than one `deploy --wasm`, which
+// is two transactions behind one command: when the second timed out, the first
+// had already been submitted, so nothing could be safely retried. Uploading
+// the same WASM twice is a no-op that yields the same hash, so this step is
+// freely retryable, and the instantiation that follows is a single
+// transaction, which makes the "already sent" check mean something.
+const up = must(["contract", "upload", "--wasm", WASM, "--source", "veilpay-admin", ...NET]);
+const wasmHash = up.out.trim().split(/\s+/).at(-1);
+txs.push(["Upload WASM", txHash(up.log)]);
+const dep = must(["contract", "deploy", "--wasm-hash", wasmHash, "--source", "veilpay-admin", ...NET]);
 const contract = dep.out.split(/\s+/).at(-1);
 txs.push(["Deploy contract", txHash(dep.log)]);
 console.log("contract", contract);
@@ -182,8 +191,18 @@ invoke("Batch payout (2 contractors)", "agent-operator", "execute_confidential_p
 // --- negative checks: the contract itself must refuse these ---
 const rejections = [];
 function rejected(label, code, batch) {
-  const r = run(call("agent-operator", "execute_confidential_payout", payout(batch)));
-  if (r.ok || !r.log.includes(`#${code}`)) throw new Error(`${label}: expected error #${code}\n${r.log}`);
+  // These calls are expected to fail, so a transport failure is indistinguishable
+  // from the rejection we are testing for. Retry until the contract itself
+  // answers: either with the error we want, or by accepting a call it should
+  // have refused, which is a real bug and must not be hidden by a flaky link.
+  for (let i = 0; ; i++) {
+    const r = run(call("agent-operator", "execute_confidential_payout", payout(batch)));
+    if (!r.ok && r.log.includes(`#${code}`)) break;
+    const transport = !r.ok && /client error|connect|timed out|timeout|canceled|cancelled|dns|resolve/i.test(r.log);
+    if (!transport || i >= 6) throw new Error(`${label}: expected error #${code}\n${r.log}`);
+    console.log(`  retrying rejection check "${label}" (attempt ${i + 2})`);
+    spawnSync("node", ["-e", "setTimeout(()=>{},10000)"]);
+  }
   rejections.push([label, code]);
   console.log("rejected as expected", label, `#${code}`);
 }

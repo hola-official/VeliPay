@@ -5,6 +5,7 @@ import { Mark } from "@/components/brand";
 import { Auditor } from "@/components/console/Auditor";
 import { Explorer } from "@/components/console/Explorer";
 import { Overview } from "@/components/console/Overview";
+import { Milestones } from "@/components/console/Milestones";
 import { Payouts } from "@/components/console/Payouts";
 import { ExtLink } from "@/components/ui";
 import { short } from "@/lib/format";
@@ -15,6 +16,7 @@ import { connectFreighter } from "@/lib/wallet";
 const SECTIONS = [
   { id: "overview", label: "Overview", short: "Overview", title: "Overview", lead: "Treasury, the agent's budget and its spending limits." },
   { id: "payouts", label: "Payouts", short: "Payouts", title: "Payouts", lead: "Pay contractors from the treasury, within the agent's limits." },
+  { id: "milestones", label: "Milestones", short: "Milestones", title: "Pay on proof", lead: "Commit money to a deliverable; the contract releases it when the proof arrives." },
   { id: "explorer", label: "Public explorer", short: "Explorer", title: "Public explorer", lead: "Every payout, as anyone reading Stellar sees it." },
   { id: "auditor", label: "Auditor", short: "Auditor", title: "Auditor", lead: "Open the sealed receipts and export the books." },
 ] as const;
@@ -25,6 +27,7 @@ function Icon({ id }: { id: Section }) {
   const d = {
     overview: "M3 3h6v6H3zM11 3h6v4h-6zM11 9h6v8h-6zM3 11h6v6H3z",
     payouts: "M3 10h14M12 5l5 5-5 5",
+    milestones: "M4 17V4m0 0 9 2.5L4 9m2 8h12M8.5 13.5 11 16l4.5-5",
     explorer: "M3 5h14M3 10h14M3 15h9",
     auditor: "M10 3 4 5.5v4.2c0 3.4 2.5 6.3 6 7.3 3.5-1 6-3.9 6-7.3V5.5zM7.5 10l1.8 1.8L13 8",
   }[id];
@@ -149,6 +152,8 @@ export default function Console() {
             <Overview state={state} wallet={wallet} refresh={refresh} go={go} />
           ) : section === "payouts" ? (
             <Payouts state={state} wallet={wallet} refresh={refresh} />
+          ) : section === "milestones" ? (
+            <Milestones state={state} wallet={wallet} refresh={refresh} />
           ) : section === "explorer" ? (
             <Explorer state={state} />
           ) : (

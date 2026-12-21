@@ -2,6 +2,7 @@ import { contract, Keypair, rpc, TransactionBuilder } from "@stellar/stellar-sdk
 import { TESTNET, type NetworkConfig } from "./config.js";
 import { openReceipt, sealReceipt, type OpenedReceipt, type Receipt } from "./receipt.js";
 import { sealBatch, signClaim, type ClaimSecret, type SealedPayee, type SealedSlotData } from "./claim.js";
+import { artifactId, signAttestation, type ProofKind } from "./milestone.js";
 
 /** Contract error codes, mirroring contracts/veilpay/src/errors.rs. */
 export const ERROR_CODES = {
@@ -28,6 +29,13 @@ export const ERROR_CODES = {
   21: "BatchNotExpired",
   22: "BatchNotBalanced",
   23: "InvalidCommitment",
+  24: "MilestoneNotFound",
+  25: "AlreadySettled",
+  26: "ProofRejected",
+  27: "WrongProofKind",
+  28: "MilestoneExpired",
+  29: "MilestoneNotExpired",
+  30: "InvalidArtifact",
 } as const;
 export type ErrorName = (typeof ERROR_CODES)[keyof typeof ERROR_CODES];
 
@@ -59,6 +67,13 @@ export const ERROR_HINTS: Record<ErrorName, { hint: string; retryable: boolean }
   BatchNotExpired: { hint: "Unclaimed funds can be released only after the 30-day claim window.", retryable: true },
   BatchNotBalanced: { hint: "The sealed amounts do not add up to the batch total, so some payees could not be paid. Re-seal the batch with a total equal to the sum of the amounts; sealBatch does this for you.", retryable: false },
   InvalidCommitment: { hint: "A slot commitment is not a valid curve point. Re-seal the batch with the SDK rather than hand-building slots.", retryable: false },
+  MilestoneNotFound: { hint: "No milestone with that id. Check get_milestone_count.", retryable: false },
+  AlreadySettled: { hint: "This milestone has already been paid. Check get_milestone for the record id.", retryable: false },
+  ProofRejected: { hint: "The artifact does not match what the milestone expects. Check you are presenting the exact bytes the milestone was created with.", retryable: false },
+  WrongProofKind: { hint: "This milestone expects the other kind of proof. Read get_milestone.kind and call the matching settle method.", retryable: false },
+  MilestoneExpired: { hint: "The proof window closed and the funds can be reclaimed by the admin. Ask the employer for a new milestone.", retryable: false },
+  MilestoneNotExpired: { hint: "The milestone is still live, so its funds cannot be reclaimed yet. Wait for expires_at.", retryable: false },
+  InvalidArtifact: { hint: "An artifact must be 1 to 128 bytes.", retryable: false },
 };
 
 export class VeilPayError extends Error {
@@ -142,7 +157,11 @@ export type WriteMethod =
   | "withdraw_treasury"
   | "update_auditor_key"
   | "create_sealed_batch"
-  | "close_expired_batch";
+  | "close_expired_batch"
+  | "create_milestone"
+  | "settle_with_preimage"
+  | "settle_with_attestation"
+  | "close_expired_milestone";
 
 const hex = (v: unknown) => Buffer.from(v as Uint8Array).toString("hex");
 const toRecord = (r: any): AuditRecord => ({
@@ -197,6 +216,50 @@ const toBatch = (b: any): SealedBatch => ({
   expires_at: Number(b.expires_at),
   closed: Boolean(b.closed),
 });
+export type Milestone = {
+  id: number;
+  operator: string;
+  recipient: string;
+  /** Public, and reserved from the treasury the moment the milestone is created. */
+  amount: bigint;
+  kind: ProofKind;
+  /** An attestor ed25519 public key, or sha256(artifact), per `kind`. */
+  expect: string;
+  commitment: string;
+  ciphertext: string;
+  auditor_key_version: number;
+  timestamp: number;
+  ledger: number;
+  expires_at: number;
+  settled: boolean;
+  closed: boolean;
+  /** The artifact that released it; all zeroes until settled. */
+  artifact: string;
+  /** Its id in the audit ledger; 0 until settled. */
+  record_id: number;
+};
+
+const toMilestone = (m: any): Milestone => ({
+  id: Number(m.id),
+  operator: m.operator,
+  recipient: m.recipient,
+  amount: BigInt(m.amount),
+  // ProofKind has explicit discriminants, so Soroban carries it as a plain
+  // u32 rather than a tagged union: Attestation = 0, Preimage = 1.
+  kind: Number(m.kind) === 1 ? "preimage" : "attestation",
+  expect: hex(m.expect),
+  commitment: hex(m.commitment),
+  ciphertext: hex(m.ciphertext),
+  auditor_key_version: Number(m.auditor_key_version),
+  timestamp: Number(m.timestamp),
+  ledger: Number(m.ledger),
+  expires_at: Number(m.expires_at),
+  settled: Boolean(m.settled),
+  closed: Boolean(m.closed),
+  artifact: hex(m.artifact),
+  record_id: Number(m.record_id),
+});
+
 const toSlot = (s: any): SlotRecord => ({
   id: Number(s.id),
   batch_id: Number(s.batch_id),
@@ -312,11 +375,16 @@ export class VeilPayClient {
     return (await Promise.all(pages)).flat().reverse();
   }
 
-  /** Token balance held by the VeilPay contract. */
-  async treasuryBalance(): Promise<bigint> {
+  /** Settlement-token balance of any account or contract. */
+  async tokenBalance(id: string): Promise<bigint> {
     const { token } = await this.getConfig();
-    const tx = await (await this.client(undefined, token)).balance({ id: this.network.contractId });
-    return tx.result;
+    const tx = await (await this.client(undefined, token)).balance({ id });
+    return tx.result as bigint;
+  }
+
+  /** Token balance held by the VeilPay contract. Public, like any SAC balance. */
+  async treasuryBalance(): Promise<bigint> {
+    return this.tokenBalance(this.network.contractId);
   }
 
   /**
@@ -473,6 +541,92 @@ export class VeilPayClient {
   async claimWithSecret(sponsor: Signer, slotId: number, to: string, secret: ClaimSecret) {
     const digest = await this.getClaimDigest(slotId, to);
     return this.submitClaim(sponsor, { slotId, to, amount: BigInt(secret.amount), blinding: secret.blinding, signature: signClaim(secret.seed, digest) });
+  }
+
+  // ---- pay-on-proof milestones ----
+
+  async getMilestoneCount(): Promise<number> {
+    return Number(await this.read("get_milestone_count", {}));
+  }
+
+  async getMilestone(milestoneId: number): Promise<Milestone> {
+    return toMilestone(await this.read("get_milestone", { milestone_id: milestoneId }));
+  }
+
+  async fetchMilestones(offset = 0, limit = 50): Promise<Milestone[]> {
+    const raw = await this.read<any[]>("get_milestones", { offset, limit });
+    return raw.map(toMilestone);
+  }
+
+  /** The 32-byte digest an attestor signs to release a milestone, hex. */
+  async getAttestationDigest(milestoneId: number, artifactId: string): Promise<string> {
+    return hex(await this.read("get_attestation_digest", { milestone_id: milestoneId, artifact: buf(artifactId) }));
+  }
+
+  /**
+   * Commit money to a deliverable. The receipt is encrypted to the current
+   * auditor key, and the amount is reserved and charged against the operator's
+   * caps straight away, so the contractor can see it is there.
+   *
+   * `expect` is an attestor's ed25519 public key for "attestation", or
+   * `sha256(artifact)` for "preimage" — see `preimageExpect`.
+   */
+  async createMilestone(
+    signer: Signer,
+    m: { recipient: string; amount: bigint; kind: ProofKind; expect: string; role: string; invoiceId: string; deliverable?: string },
+  ): Promise<TxResult<number>> {
+    const config = await this.getConfig();
+    const sealed = sealReceipt(config.auditor_pubkey, {
+      recipient: m.recipient,
+      amount: m.amount.toString(),
+      role: m.role,
+      invoiceId: m.invoiceId,
+      deliverable: m.deliverable,
+      timestamp: Math.floor(Date.now() / 1000),
+    });
+    const r = await this.write<number>(signer, "create_milestone", {
+      operator: signer.publicKey,
+      recipient: m.recipient,
+      amount: m.amount,
+      kind: m.kind === "preimage" ? 1 : 0,
+      expect: buf(m.expect),
+      commitment: buf(sealed.commitment),
+      ciphertext: buf(sealed.ciphertext),
+    });
+    return { ...r, result: Number(r.result) };
+  }
+
+  /**
+   * Release a preimage milestone by presenting the artifact. Pays the
+   * recipient named when the milestone was created, whoever submits it, so
+   * `submitter` only pays the fee.
+   */
+  async settleWithPreimage(submitter: Signer, milestoneId: number, artifact: string): Promise<TxResult<number>> {
+    const r = await this.write<number>(submitter, "settle_with_preimage", { milestone_id: milestoneId, artifact: buf(artifact) });
+    return { ...r, result: Number(r.result) };
+  }
+
+  /** Release an attestation milestone with the attestor's signature. */
+  async settleWithAttestation(submitter: Signer, milestoneId: number, artifactId: string, signature: string): Promise<TxResult<number>> {
+    const r = await this.write<number>(submitter, "settle_with_attestation", {
+      milestone_id: milestoneId,
+      artifact: buf(artifactId),
+      signature: buf(signature),
+    });
+    return { ...r, result: Number(r.result) };
+  }
+
+  /** Sign the artifact as the attestor and settle in one step. */
+  async attestAndSettle(submitter: Signer, milestoneId: number, artifact: string | Uint8Array, attestorSecret: string) {
+    const id = artifactId(artifact);
+    const digest = await this.getAttestationDigest(milestoneId, id);
+    return this.settleWithAttestation(submitter, milestoneId, id, signAttestation(attestorSecret, digest));
+  }
+
+  /** Admin: return an expired, unsettled milestone's funds to the treasury. */
+  async closeExpiredMilestone(admin: Signer, milestoneId: number): Promise<TxResult<bigint>> {
+    const r = await this.write<bigint>(admin, "close_expired_milestone", { milestone_id: milestoneId });
+    return { ...r, result: BigInt(r.result as any) };
   }
 
   /** Encrypts each receipt to the current auditor key and pays the batch atomically. */

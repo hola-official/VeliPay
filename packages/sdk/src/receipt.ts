@@ -21,6 +21,8 @@ export type Receipt = {
   amount: string;
   role: string;
   invoiceId: string;
+  /** What the money was for, when the payout settles a milestone. */
+  deliverable?: string;
   /** Unix seconds. */
   timestamp: number;
 };

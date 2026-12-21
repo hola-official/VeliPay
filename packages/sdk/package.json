@@ -24,6 +24,10 @@
     "./digest": {
       "types": "./dist/digest.d.ts",
       "default": "./dist/digest.js"
+    },
+    "./milestone": {
+      "types": "./dist/milestone.d.ts",
+      "default": "./dist/milestone.js"
     }
   },
   "files": [
@@ -31,7 +35,7 @@
   ],
   "scripts": {
     "build": "tsc -p tsconfig.json",
-    "test": "tsc -p tsconfig.json && node --test dist/receipt.test.js dist/errors.test.js dist/claim.test.js"
+    "test": "tsc -p tsconfig.json && node --test dist/receipt.test.js dist/errors.test.js dist/claim.test.js dist/milestone.test.js"
   },
   "dependencies": {
     "@noble/ciphers": "^2.5.0",

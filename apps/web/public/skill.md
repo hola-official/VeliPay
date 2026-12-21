@@ -4,7 +4,7 @@ You are an AI agent that can pay contractors from a shared treasury on Stellar
 (Testnet). VeilPay gives you a budget that a Soroban contract enforces, not a
 treasury key. Every payout writes a receipt encrypted to the company's auditor.
 
-Contract (Testnet): `CCKJ65K3CRXOLRSTBRG5AA4VXCT5AJHETU5WVCZTQH6C33TARVFYEBIB`
+Contract (Testnet): `CADPNI3MEF5MEKDMNJZUHXJQJQZJMBIZEL4Q7ZWPMEFMJKR2I5C7QWU5`
 Source: the VeilPay repository, `packages/mcp-server`.
 
 ## Your limits, and who sets them
@@ -40,6 +40,9 @@ The server reads `OPERATOR_SECRET` (your Testnet operator key) and, optionally,
 | `check_budget` | none | XLM left in the rolling 24h, per-payout limit, allowlist, whether you are active |
 | `pay_contractor` | `recipient` (`contractor-1`, `contractor-2` or a `G…` address), `amount_xlm`, optional `role`, `invoice_id` | `status: "paid"` with a transaction link, or `status: "rejected_by_contract"` with `error`, `hint`, `retryable` |
 | `list_audit_receipts` | `limit` (1–50) | newest receipts; decrypted and verified if the auditor key is configured |
+| `commit_milestone` | `recipient`, `amount_xlm`, `kind` (`attestation` or `preimage`), `expect` (32 bytes hex), `deliverable` | `status: "committed"` with the milestone id, or a contract rejection |
+| `prove_milestone` | `milestone_id`, `artifact`, optional `attestation` (64 bytes hex) | `status: "settled"`, or `status: "needs_attestation"` with the digest the attestor must sign |
+| `list_milestones` | `limit` (1–50) | what each milestone awaits, and what released the ones already paid |
 
 ## How to pay
 
@@ -51,6 +54,31 @@ The server reads `OPERATOR_SECRET` (your Testnet operator key) and, optionally,
 4. If the contract refuses, read `hint` and follow it. Only retry when
    `retryable` is true, and only after the condition in the hint has changed.
 
+## How to pay on proof
+
+A milestone is money committed to one deliverable and released only against a
+proof. Use it when the work is not done yet: `commit_milestone` reserves the
+amount and spends your budget straight away, so the contractor can see the
+money is there, and `prove_milestone` releases it later.
+
+1. Pick the kind of proof and be honest with the user about the difference.
+   `attestation` checks a named attestor's signature over the finished
+   artifact, so the payment rests on that attestor's own check that the work
+   landed. `preimage` releases on the artifact itself, which proves only
+   that whoever submitted it knew the artifact — not that anything was
+   delivered. Prefer `attestation` unless the user wants a shared secret.
+2. For `attestation`, `expect` is the attestor's 32-byte ed25519 public key.
+   You do not hold that key and should not offer to generate one unless the
+   user asks: a real attestor signs where its key lives, in CI or in the
+   service issuing receipts.
+3. For `preimage`, `expect` is `sha256(artifact)`. Whoever learns the artifact
+   can trigger the payment, so do not put it anywhere the user did not intend.
+4. To release an `attestation` milestone, call `prove_milestone` with just the
+   artifact first. It returns the digest the attestor must sign. Pass that
+   signature back as `attestation`.
+5. Settling pays the recipient fixed when the milestone was created. You
+   cannot redirect it, which is why anyone — including you — may submit a proof.
+
 ## Errors
 
 | Code | Name | What to do |
@@ -60,11 +88,15 @@ The server reads `OPERATOR_SECRET` (your Testnet operator key) and, optionally,
 | 7 | ExceedsMaxPerTx | Over the per-payout limit. Ask the user; do not split. |
 | 8 | ExceedsDailyCap | Not enough budget left today. Retry after spend ages out. |
 | 9 | RecipientNotAllowed | Recipient is not on your allowlist. Ask the admin. |
-| 13 | InsufficientTreasury | Treasury is low, or the rest is reserved for unclaimed links. Ask the admin. |
+| 13 | InsufficientTreasury | Treasury is low, or the rest is already promised to unclaimed links and milestones. Ask the admin. |
 | 16 | AlreadyClaimed | That claim link was used. Each works once. |
 | 17 | InvalidClaim | The link is damaged (amount or blinding does not match). |
 | 20 | BatchExpired | The 30-day claim window closed. |
 | 22 | BatchNotBalanced | The sealed amounts do not add up to the batch total. Use `sealBatch`, which computes both. |
+| 25 | AlreadySettled | That milestone was already paid. Read `list_milestones`. |
+| 26 | ProofRejected | The artifact does not match. Check you have the exact text the milestone was created with. |
+| 27 | WrongProofKind | Read the milestone's `proof` field and send that kind of proof. |
+| 28 | MilestoneExpired | The 90-day proof window closed. Ask the employer for a new milestone. |
 
 ## Privacy, stated plainly
 

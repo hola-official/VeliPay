@@ -13,6 +13,7 @@
     "test": "npm test -w @veilpay/sdk",
     "demo:agent": "npm run build -w @veilpay/sdk && npm run demo -w @veilpay/mcp-server",
     "deploy:testnet": "node scripts/deploy-testnet.mjs",
-    "demo:sealed": "npm run build -w @veilpay/sdk && node scripts/sealed-demo.mjs"
+    "demo:sealed": "npm run build -w @veilpay/sdk && node scripts/sealed-demo.mjs",
+    "demo:milestone": "npm run build -w @veilpay/sdk && node scripts/milestone-demo.mjs"
   }
 }

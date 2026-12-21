@@ -27,7 +27,7 @@ export function SealedPayouts({ state, wallet, refresh }: { state: AppState; wal
     : !policy.active ? "The agent is revoked. The contract will refuse the batch."
     : total > Number(policy.maxPerTxXlm) ? `The total is over the ${policy.maxPerTxXlm} XLM per-payout limit. The contract will refuse it with error #7.`
     : total > Number(operator.remainingXlm) ? `The total is more than the ${fmtXlm(operator.remainingXlm)} XLM left today. The contract will refuse it with error #8.`
-    : total > free ? `Only ${fmtXlm(String(free))} XLM of the treasury is free; the rest is reserved for unclaimed links. Error #13.`
+    : total > free ? `Only ${fmtXlm(String(free))} XLM of the treasury is free; the rest is already promised to unclaimed links and milestones. Error #13.`
     : null;
   const incomplete = rows.some((r) => !r.payee.trim() || !(Number(r.amountXlm) > 0));
   const setRow = (i: number, patch: Partial<Row>) => setRows(rows.map((r, j) => (j === i ? { ...r, ...patch } : r)));

@@ -2,9 +2,11 @@
 import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import {
+  artifactId,
   decryptAuditLedger,
   fromStroops,
   keypairSigner,
+  preimageExpect,
   TESTNET,
   toStroops,
   txUrl,
@@ -81,4 +83,99 @@ export async function listAuditReceipts(limit = 10) {
         : { error: r.error }),
     })),
   };
+}
+
+/**
+ * Commit money to a deliverable, payable only against a proof.
+ *
+ * The amount is reserved and charged against the agent's caps straight away,
+ * so the contractor can see it is there before starting; it reaches them only
+ * when the proof arrives, and only ever at the address fixed here.
+ */
+export async function commitMilestone(args: {
+  recipient: string;
+  amountXlm: string;
+  kind: "attestation" | "preimage";
+  /** Attestor ed25519 public key (attestation), or sha256(artifact) (preimage), hex. */
+  expect: string;
+  role?: string;
+  deliverable: string;
+}) {
+  const recipient = resolveRecipient(args.recipient);
+  try {
+    const { hash, result } = await client.createMilestone(operator(), {
+      recipient,
+      amount: toStroops(args.amountXlm),
+      kind: args.kind,
+      expect: args.expect,
+      role: args.role ?? "Contractor",
+      invoiceId: `AGENT-MS-${Date.now()}`,
+      deliverable: args.deliverable,
+    });
+    return {
+      status: "committed" as const,
+      milestone_id: result,
+      recipient,
+      amount_xlm: args.amountXlm,
+      proof: args.kind,
+      tx_hash: hash,
+      explorer: txUrl(hash),
+    };
+  } catch (e) {
+    return rejection(e);
+  }
+}
+
+/**
+ * Submit a proof and let the contract decide. Needs no authority over the
+ * money: the proof is the authority, and the recipient was fixed when the
+ * milestone was created, so this agent can relay a proof it did not produce
+ * without being able to redirect a single stroop.
+ */
+export async function proveMilestone(args: { milestoneId: number; artifact: string; attestation?: string }) {
+  try {
+    const m = await client.getMilestone(args.milestoneId);
+    if (m.kind === "preimage") {
+      const { artifact } = preimageExpect(args.artifact);
+      const { hash, result } = await client.settleWithPreimage(operator(), m.id, artifact);
+      return { status: "settled" as const, milestone_id: m.id, paid_xlm: fromStroops(m.amount), record_id: result, tx_hash: hash, explorer: txUrl(hash) };
+    }
+    if (!args.attestation) {
+      return {
+        status: "needs_attestation" as const,
+        milestone_id: m.id,
+        attestor: m.expect,
+        artifact_id: artifactId(args.artifact),
+        digest: await client.getAttestationDigest(m.id, artifactId(args.artifact)),
+        message: "This milestone pays on a signed attestation. Have the attestor sign the digest above and pass it as `attestation`.",
+      };
+    }
+    const { hash, result } = await client.settleWithAttestation(operator(), m.id, artifactId(args.artifact), args.attestation);
+    return { status: "settled" as const, milestone_id: m.id, paid_xlm: fromStroops(m.amount), record_id: result, tx_hash: hash, explorer: txUrl(hash) };
+  } catch (e) {
+    return rejection(e);
+  }
+}
+
+export async function listMilestones(limit = 10) {
+  const count = await client.getMilestoneCount();
+  const milestones = await client.fetchMilestones(Math.max(0, count - limit), limit);
+  return milestones.reverse().map((m) => ({
+    id: m.id,
+    recipient: m.recipient,
+    amount_xlm: fromStroops(m.amount),
+    proof: m.kind,
+    state: m.settled ? "paid" : m.closed ? "reclaimed" : m.expires_at * 1000 < Date.now() ? "expired" : "awaiting_proof",
+    deliverable_committed_at: new Date(m.timestamp * 1000).toISOString(),
+    proof_window_ends: new Date(m.expires_at * 1000).toISOString(),
+    ...(m.settled ? { released_by_artifact: m.artifact, record_id: m.record_id } : {}),
+  }));
+}
+
+/** A contract refusal is an answer, not a crash: report it so the agent can act on it. */
+function rejection(e: unknown) {
+  if (e instanceof VeilPayError) {
+    return { status: "rejected_by_contract" as const, error: e.name, code: e.code, message: e.message, hint: e.hint, retryable: e.retryable };
+  }
+  throw e;
 }

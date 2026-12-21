@@ -37,4 +37,17 @@ pub enum Error {
     BatchNotBalanced = 22,
     /// A slot commitment is not a point on BN254 G1.
     InvalidCommitment = 23,
+    MilestoneNotFound = 24,
+    /// The milestone's proof already arrived and the money has been paid.
+    AlreadySettled = 25,
+    /// The artifact does not match what the milestone expects.
+    ProofRejected = 26,
+    /// An attestation proof was offered for a preimage milestone, or the
+    /// reverse.
+    WrongProofKind = 27,
+    /// The milestone's window closed; the admin can release the funds.
+    MilestoneExpired = 28,
+    MilestoneNotExpired = 29,
+    /// The artifact is empty or longer than `MAX_ARTIFACT_LEN`.
+    InvalidArtifact = 30,
 }

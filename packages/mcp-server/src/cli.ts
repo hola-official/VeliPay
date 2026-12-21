@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // VeilPay agent CLI. TESTNET ONLY.
-import { checkBudget, listAuditReceipts, payContractor } from "./agent.js";
+import { checkBudget, commitMilestone, listAuditReceipts, listMilestones, payContractor, proveMilestone } from "./agent.js";
+import { generateAttestorKey, preimageExpect } from "@veilpay/sdk";
 
 const [cmd, ...rest] = process.argv.slice(2);
 const flag = (name: string) => {
@@ -38,6 +39,11 @@ const usage = `usage: veilpay <command>
   budget                                  remaining 24h budget and policy
   pay <contractor-1|contractor-2|G...> <xlm> [--role R] [--invoice ID]
   receipts [--limit N]                    audit records (decrypted if AUDITOR_VIEW_KEY is set)
+  milestones [--limit N]                  committed milestones and what each awaits
+  commit <recipient> <xlm> --for "<deliverable>" [--artifact "<secret>" | --attestor <hex pubkey>]
+                                          commit money to a deliverable; prints the attestor key if it generates one
+  prove <milestone-id> --artifact "<text>" [--attestation <hex sig>]
+                                          submit the proof; the contract checks it and pays
   demo                                    approved payout, then an over-cap payout the contract rejects`;
 
 try {
@@ -45,6 +51,25 @@ try {
   else if (cmd === "pay" && rest[0] && rest[1])
     show(await payContractor({ recipient: rest[0], amountXlm: rest[1], role: flag("role"), invoiceId: flag("invoice") }));
   else if (cmd === "receipts") show(await listAuditReceipts(Number(flag("limit") ?? 10)));
+  else if (cmd === "milestones") show(await listMilestones(Number(flag("limit") ?? 10)));
+  else if (cmd === "commit" && rest[0] && rest[1]) {
+    const deliverable = flag("for");
+    if (!deliverable) throw new Error("say what the money is for: --for \"<deliverable>\"");
+    const secret = flag("artifact");
+    // An artifact makes it a preimage milestone; otherwise an attestor signs.
+    // Generating the attestor key here is a convenience for trying the flow:
+    // a real attestor holds its own key, in CI or in the service issuing receipts.
+    let generated;
+    const [kind, expect] = secret
+      ? ["preimage" as const, preimageExpect(secret).expect]
+      : ["attestation" as const, flag("attestor") ?? (generated = generateAttestorKey()).publicKey];
+    const out = await commitMilestone({ recipient: rest[0], amountXlm: rest[1], kind, expect, deliverable, role: flag("role") });
+    show(generated ? { ...out, attestor: generated, warning: "TESTNET ONLY. Save the attestor secret: nothing else can release this milestone." } : out);
+  } else if (cmd === "prove" && rest[0]) {
+    const artifact = flag("artifact");
+    if (!artifact) throw new Error("pass the proof: --artifact \"<text>\"");
+    show(await proveMilestone({ milestoneId: Number(rest[0]), artifact, attestation: flag("attestation") }));
+  }
   else if (cmd === "demo") await demo();
   else {
     console.log(usage);
