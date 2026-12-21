@@ -102,7 +102,7 @@ export default function ClaimPage() {
             </div>
 
             {status.slot.claimed && phase.step !== "done" ? (
-              <Box tone="mute" title="Already claimed">This payment was claimed. Each link works once.</Box>
+              <Box tone="mute" title="Already claimed">This payment was claimed, and each link works once. If you just claimed it and saw a network error, the claim went through: check the receiving account on Stellar Expert.</Box>
             ) : expired ? (
               <Box tone="mute" title="Expired">The 30-day claim window closed on {when(status.batch.expiresAt)}. Ask the sender to pay again.</Box>
             ) : !verified ? (
