@@ -1,6 +1,13 @@
 import { client, errorResponse } from "@/lib/server";
 
 export const dynamic = "force-dynamic";
+/**
+ * Soroban simulation over a public RPC is slow and the link can be poor, so
+ * give it room: the default platform timeout cuts a read off mid-flight and
+ * the browser sees a 504 it cannot tell from a real failure.
+ */
+export const maxDuration = 60;
+
 
 /**
  * The 32 bytes an attestor signs to release a milestone, read from the live

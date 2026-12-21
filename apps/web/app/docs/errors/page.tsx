@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { ERROR_CODES, ERROR_HINTS } from "@veilpay/sdk";
+import { ERROR_CODES, ERROR_HINTS } from "@veilpay/sdk/errors";
 import { C, DocHeader, DocNav, H2, P, Table } from "@/components/docs";
 
 export const metadata: Metadata = {

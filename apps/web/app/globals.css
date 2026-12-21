@@ -20,8 +20,9 @@
   --color-ok: #10b981;
   --color-mask: #f59e0b;
   --color-bad: #f87171;
-  --font-sans: "Schibsted Grotesk", ui-sans-serif, system-ui, sans-serif;
-  --font-mono: "JetBrains Mono", "Geist Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  /* The faces come from next/font in app/layout.tsx, which self-hosts them. */
+  --font-sans: var(--font-sans-face), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-mono-face), "Geist Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
 
   /* Radius carries role: a sheet is paper and barely rounded, a chip is a
      token and fully rounded. One radius on everything is what makes a page

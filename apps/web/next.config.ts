@@ -7,7 +7,15 @@ const rootEnv = path.resolve(process.cwd(), "../../.env");
 if (existsSync(rootEnv)) process.loadEnvFile(rootEnv);
 
 const config: NextConfig = {
+  // The Stellar SDK is CommonJS with native-ish bits: let Node require it at
+  // runtime rather than bundling it into the server build.
   serverExternalPackages: ["@stellar/stellar-sdk"],
+  // Pin assets to the build that produced them, so a tab left open across a
+  // deploy keeps getting chunks that exist. On Vercel this is the Skew
+  // Protection toggle in project settings; set it explicitly only for
+  // prebuilt deploys (vercel build && vercel deploy --prebuilt), where the
+  // platform cannot infer it. <= 32 chars, no "dpl_" prefix.
+  deploymentId: process.env.VEILPAY_DEPLOYMENT_ID,
   // Old deep links (/?tab=auditor&demo=1) now live in the console.
   async redirects() {
     return [{ source: "/", has: [{ type: "query", key: "tab" }], destination: "/console", permanent: false }];

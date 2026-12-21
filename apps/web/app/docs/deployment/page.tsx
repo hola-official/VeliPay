@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { TESTNET } from "@veilpay/sdk";
+import { TESTNET } from "@veilpay/sdk/config";
 import { C, DocHeader, DocNav, H2, P } from "@/components/docs";
 
 export const metadata: Metadata = {

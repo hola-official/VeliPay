@@ -3,6 +3,13 @@ import { client, errorResponse, toCall, type ActionBody } from "@/lib/server";
 
 type Body = ({ step: "build"; source: string } & ActionBody) | { step: "submit"; xdr: string };
 
+/**
+ * Submitting a transaction means simulate, sign, send, then poll until the
+ * ledger closes. Give it room: a platform timeout here is the worst case,
+ * because the caller cannot tell a cut-off submit from one that never landed.
+ */
+export const maxDuration = 60;
+
 export async function POST(req: Request) {
   try {
     const body = (await req.json()) as Body;

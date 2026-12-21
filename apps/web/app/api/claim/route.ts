@@ -5,6 +5,13 @@ import { Horizon, Keypair, Operation, TransactionBuilder, BASE_FEE, type Transac
 import { BadRequest, client, errorResponse, network, sponsor } from "@/lib/server";
 
 export const dynamic = "force-dynamic";
+/**
+ * Soroban simulation over a public RPC is slow and the link can be poor, so
+ * give it room: the default platform timeout cuts a read off mid-flight and
+ * the browser sees a 504 it cannot tell from a real failure.
+ */
+export const maxDuration = 60;
+
 
 const G = /^G[A-Z2-7]{55}$/;
 const HEX = (n: number) => new RegExp(`^[0-9a-f]{${n * 2}}$`);
