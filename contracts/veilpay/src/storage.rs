@@ -1,6 +1,7 @@
 use soroban_sdk::{contracttype, Address, Env, Vec};
 
 use crate::{
+    fx::FxVenue,
     errors::Error,
     types::{AuditRecord, Config, Milestone, SealedBatch, SlotRecord, SpendBucket, SpendPolicy},
 };
@@ -27,6 +28,8 @@ pub enum DataKey {
     MilestoneCount,
     /// Funds committed to a deliverable; counted in `Reserved` until settled.
     Milestone(u32),
+    /// DEX routers the admin trusts, each paired with the token it may buy.
+    FxVenues,
 }
 
 pub fn has_config(env: &Env) -> bool {
@@ -174,4 +177,15 @@ pub fn set_milestone(env: &Env, milestone: &Milestone) {
     let key = DataKey::Milestone(milestone.id);
     env.storage().persistent().set(&key, milestone);
     extend(env, &key);
+}
+
+pub fn fx_venues(env: &Env) -> Vec<FxVenue> {
+    env.storage()
+        .instance()
+        .get(&DataKey::FxVenues)
+        .unwrap_or_else(|| Vec::new(env))
+}
+
+pub fn set_fx_venues(env: &Env, venues: &Vec<FxVenue>) {
+    env.storage().instance().set(&DataKey::FxVenues, venues);
 }

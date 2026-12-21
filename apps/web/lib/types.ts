@@ -52,6 +52,9 @@ export type Milestone = {
   record_id: number;
 };
 
+/** A DEX router the admin trusts, and the token it may be used to buy. */
+export type FxVenue = { router: string; token_out: string };
+
 export type AppState = {
   contractId: string;
   explorerUrl: string;
@@ -60,6 +63,7 @@ export type AppState = {
   reservedXlm: string;
   sealed: SealedBatch[];
   milestones: Milestone[];
+  fxVenues: FxVenue[];
   operator: {
     address: string;
     policy: { maxPerTxXlm: string; dailyCapXlm: string; allowed: string[]; active: boolean } | null;

@@ -1,6 +1,6 @@
 # VeilPay
 
-> Confidential payroll and AI-agent payouts on Stellar Testnet. A Soroban contract enforces each operator's per-payout limit, rolling 24-hour budget and recipient allowlist, with instant revocation. Every payout stores a commitment and a receipt encrypted to the auditor's X25519 key. Named payouts have public amounts; sealed batches publish only a total, pay people who have no wallet via gasless claim links, and still prove on-chain that the hidden amounts sum to that total. Money can also be committed to a deliverable and released only against a proof of delivery — an attestor's signature, or the artifact itself. The treasury balance is public.
+> Confidential payroll and AI-agent payouts on Stellar Testnet. A Soroban contract enforces each operator's per-payout limit, rolling 24-hour budget and recipient allowlist, with instant revocation. Every payout stores a commitment and a receipt encrypted to the auditor's X25519 key. Named payouts have public amounts; sealed batches publish only a total, pay people who have no wallet via gasless claim links, and still prove on-chain that the hidden amounts sum to that total. Money can also be committed to a deliverable and released only against a proof of delivery — an attestor's signature, or the artifact itself. Contractors can also be paid an exact sum in a currency the treasury does not hold, bought at an admin-allowlisted DEX venue in the same transaction. The treasury balance is public.
 
 ## For agents
 - [Agent guide](/skill.md): MCP setup, tools, limits, error codes and what to do about each.
@@ -8,8 +8,8 @@
 ## App
 - [Console](/console): treasury, agent policy, batch payouts, sealed batches with claim links, public explorer, auditor portal.
 - [Auditor demo](/console?tab=auditor&demo=1): decrypts real Testnet receipts in the browser.
-- [Docs](/docs): spend policies, receipt format, sealed batches, the commitment-sum solvency proof, gasless passkey claims, pay-on-proof milestones, contract API and error codes.
+- [Docs](/docs): spend policies, receipt format, sealed batches, the commitment-sum solvency proof, gasless passkey claims, pay-on-proof milestones, cross-currency payouts, contract API and error codes.
 
 ## Contract
-- Testnet ID: CADPNI3MEF5MEKDMNJZUHXJQJQZJMBIZEL4Q7ZWPMEFMJKR2I5C7QWU5
-- Methods: initialize, set_spend_policy, revoke_operator, deposit_treasury, withdraw_treasury, execute_confidential_payout, create_sealed_batch, claim, close_expired_batch, update_auditor_key, get_audit_records, get_record_count, get_policy, get_config, get_remaining_budget, get_reserved, get_batch_count, get_sealed_batches, get_sealed_batch, get_batch_slots, get_slot, get_claim_digest, commit_amount, verify_batch_sum, create_milestone, settle_with_attestation, settle_with_preimage, close_expired_milestone, get_milestone, get_milestones, get_milestone_count, get_attestation_digest
+- Testnet ID: CCQYWKYBJDSMNWIH6NMGEAY2FCTQXSWEHISE4URMTVHKO2A2LO7DHE2V
+- Methods: initialize, set_spend_policy, revoke_operator, deposit_treasury, withdraw_treasury, execute_confidential_payout, create_sealed_batch, claim, close_expired_batch, update_auditor_key, get_audit_records, get_record_count, get_policy, get_config, get_remaining_budget, get_reserved, get_batch_count, get_sealed_batches, get_sealed_batch, get_batch_slots, get_slot, get_claim_digest, commit_amount, verify_batch_sum, create_milestone, settle_with_attestation, settle_with_preimage, close_expired_milestone, get_milestone, get_milestones, get_milestone_count, get_attestation_digest, set_fx_venue, remove_fx_venue, execute_fx_payout, get_fx_venues, quote_fx_payout

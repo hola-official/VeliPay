@@ -32,6 +32,7 @@
 
 mod errors;
 mod events;
+mod fx;
 mod pedersen;
 mod storage;
 mod types;
@@ -42,15 +43,23 @@ mod test;
 mod test_sealed;
 #[cfg(test)]
 mod test_milestones;
+#[cfg(test)]
+mod test_fx;
 
 pub use errors::Error;
+pub use fx::{FxVenue, RouterClient};
 pub use types::{
     AuditRecord, Config, Milestone, PayoutItem, ProofKind, SealedBatch, SealedSlot, SlotRecord,
     SpendBucket, SpendPolicy,
 };
 
 use soroban_sdk::{
-    contract, contractimpl, token::TokenClient, xdr::ToXdr, Address, Bytes, BytesN, Env, Vec,
+    auth::{ContractContext, InvokerContractAuthEntry, SubContractInvocation},
+    contract, contractimpl,
+    token::TokenClient,
+    vec,
+    xdr::ToXdr,
+    Address, Bytes, BytesN, Env, IntoVal, Symbol, Vec,
 };
 
 pub const MAX_BATCH: u32 = 20;
@@ -67,6 +76,8 @@ pub const MILESTONE_WINDOW_SECS: u64 = 90 * 24 * 3600;
 /// hash — so they are small by nature. The cap keeps `settle_with_preimage`
 /// from being used to write arbitrary data into a transaction.
 pub const MAX_ARTIFACT_LEN: u32 = 128;
+/// A swap route long enough for a sensible intermediate hop, and no longer.
+pub const MAX_FX_PATH: u32 = 4;
 const CLAIM_DOMAIN: &[u8] = b"veilpay-claim-v1";
 const ATTEST_DOMAIN: &[u8] = b"veilpay-attest-v1";
 
@@ -469,6 +480,230 @@ impl VeilPay {
         Ok(released)
     }
 
+    /// Allow an operator to buy `token_out` at `router`. Admin only.
+    ///
+    /// The router and the token are one decision: a real DEX will sell a
+    /// worthless token as readily as a good one, so naming the venue without
+    /// naming what may be bought there would allow the treasury to be drained
+    /// into a token nobody wants, at a rate nobody would accept.
+    pub fn set_fx_venue(env: Env, router: Address, token_out: Address) -> Result<(), Error> {
+        let config = Self::require_admin(&env)?;
+        if token_out == config.token {
+            // Buying what the treasury already holds is not FX; it would also
+            // let a route start and end at the same token.
+            return Err(Error::InvalidFxPath);
+        }
+        fx::allow(&env, &router, &token_out);
+        storage::extend_instance(&env);
+        events::FxVenueSet { router, token_out }.publish(&env);
+        Ok(())
+    }
+
+    /// Stop an operator buying `token_out` at `router`. Admin only.
+    pub fn remove_fx_venue(env: Env, router: Address, token_out: Address) -> Result<(), Error> {
+        Self::require_admin(&env)?;
+        if fx::revoke(&env, &router, &token_out) {
+            events::FxVenueRemoved { router, token_out }.publish(&env);
+        }
+        Ok(())
+    }
+
+    pub fn get_fx_venues(env: Env) -> Vec<FxVenue> {
+        fx::venues(&env)
+    }
+
+    /// What the treasury would spend to pay `amount_out` of the venue token
+    /// right now, before fees and slippage move. A quote, not a promise.
+    pub fn quote_fx_payout(
+        env: Env,
+        router: Address,
+        path: Vec<Address>,
+        amount_out: i128,
+    ) -> Result<i128, Error> {
+        let config = storage::get_config(&env)?;
+        Self::check_fx_path(&env, &config, &router, &path)?;
+        if amount_out <= 0 {
+            return Err(Error::InvalidAmount);
+        }
+        Ok(fx::RouterClient::new(&env, &router)
+            .router_get_amounts_in(&amount_out, &path)
+            .first()
+            .ok_or(Error::InvalidFxPath)?)
+    }
+
+    /// Pay contractors in a currency the treasury does not hold.
+    ///
+    /// Each item's `amount` is in the *payout* token: the contractor is owed an
+    /// exact sum in the money they asked for, and exchange-rate movement is the
+    /// employer's problem, not theirs. `amount_in_max` bounds what the treasury
+    /// may spend to buy it, and that bound — not the payout — is what the spend
+    /// policy is checked against, because it is the only figure denominated in
+    /// money the employer actually holds.
+    ///
+    /// The swap and the payouts are one transaction: either every contractor is
+    /// paid in full, or nothing moves and the treasury is untouched.
+    pub fn execute_fx_payout(
+        env: Env,
+        operator: Address,
+        router: Address,
+        path: Vec<Address>,
+        amount_in_max: i128,
+        batch: Vec<PayoutItem>,
+        deadline: u64,
+    ) -> Result<u32, Error> {
+        let config = storage::get_config(&env)?;
+        operator.require_auth();
+
+        let policy = storage::get_policy(&env, &operator)?;
+        if !policy.active {
+            return Err(Error::OperatorRevoked);
+        }
+        if batch.is_empty() {
+            return Err(Error::EmptyBatch);
+        }
+        if batch.len() > MAX_BATCH {
+            return Err(Error::BatchTooLarge);
+        }
+        if amount_in_max <= 0 {
+            return Err(Error::InvalidAmount);
+        }
+        let token_out = Self::check_fx_path(&env, &config, &router, &path)?;
+
+        let mut total_out: i128 = 0;
+        for item in batch.iter() {
+            if item.amount <= 0 {
+                return Err(Error::InvalidAmount);
+            }
+            if item.ciphertext.is_empty() || item.ciphertext.len() > MAX_CIPHERTEXT_LEN {
+                return Err(Error::InvalidCiphertext);
+            }
+            if !policy.allowed_recipients.is_empty()
+                && !policy.allowed_recipients.contains(&item.recipient)
+            {
+                return Err(Error::RecipientNotAllowed);
+            }
+            total_out = total_out
+                .checked_add(item.amount)
+                .ok_or(Error::InvalidAmount)?;
+        }
+
+        // The caps are in treasury money, so they bind the most the treasury
+        // can be made to spend — never the payout, which is in another unit.
+        if amount_in_max > policy.max_per_tx {
+            return Err(Error::ExceedsMaxPerTx);
+        }
+        let (buckets, spent) = Self::live_spend(&env, &operator);
+        if amount_in_max > policy.daily_cap.saturating_sub(spent) {
+            return Err(Error::ExceedsDailyCap);
+        }
+
+        let treasury = env.current_contract_address();
+        let token_in = TokenClient::new(&env, &config.token);
+        if token_in.balance(&treasury) - storage::reserved(&env) < amount_in_max {
+            return Err(Error::InsufficientTreasury);
+        }
+
+        // Quote before swapping: the router would refuse an unaffordable swap
+        // itself, but it does so with its own error, and we need the exact
+        // input to authorize the transfer it makes on our behalf.
+        let dex = fx::RouterClient::new(&env, &router);
+        let amount_in = dex
+            .router_get_amounts_in(&total_out, &path)
+            .first()
+            .ok_or(Error::InvalidFxPath)?;
+        if amount_in > amount_in_max {
+            return Err(Error::FxQuoteTooExpensive);
+        }
+
+        // The router pulls the input from us and sends the output to us, so it
+        // needs our authorization for that one transfer. Scope it to exactly
+        // the pool, token and amount this swap requires: a venue that asked for
+        // anything else would find itself unauthorized.
+        let pair = dex.router_pair_for(&path.get(0).unwrap(), &path.get(1).unwrap());
+        let out_client = TokenClient::new(&env, &token_out);
+        let held_before = out_client.balance(&treasury);
+
+        // Authorize immediately before the swap and nothing in between: this
+        // grants the *next* contract call, so any other call made after it --
+        // even reading a balance -- would consume the grant and leave the swap
+        // unauthorized. The tree also has to mirror the call tree, with the
+        // transfer nested under the router call rather than listed flat.
+        // The router requires our authorization only for the transfer it makes on
+        // our behalf, not for the swap itself: Soroban already treats the direct
+        // caller as authorized, and VeilPay calls the router directly. It is the
+        // token transfer, one frame deeper, that needs an explicit grant --
+        // scoped to this pool, this token and this amount, so a venue cannot
+        // move treasury funds anywhere else.
+        //
+        // This grants the *next* contract call only, so nothing may come between
+        // it and the swap: even reading a balance would consume it.
+        env.authorize_as_current_contract(vec![
+            &env,
+            InvokerContractAuthEntry::Contract(SubContractInvocation {
+                context: ContractContext {
+                    contract: config.token.clone(),
+                    fn_name: Symbol::new(&env, "transfer"),
+                    args: (treasury.clone(), pair, amount_in).into_val(&env),
+                },
+                sub_invocations: vec![&env],
+            }),
+        ]);
+        dex.swap_tokens_for_exact_tokens(
+            &total_out,
+            &amount_in_max,
+            &path,
+            &treasury,
+            &deadline,
+        );
+        // Trust the invariant, but check it: everything after this pays people.
+        if out_client.balance(&treasury) - held_before < total_out {
+            return Err(Error::FxOutputShortfall);
+        }
+
+        // Charge what was actually spent, not the bound. Soroban forbids
+        // re-entry, so the swap cannot have touched this state meanwhile.
+        Self::add_spend(&env, &operator, buckets, amount_in);
+        storage::extend_policy(&env, &operator);
+
+        let first_id = storage::record_count(&env);
+        storage::set_record_count(&env, first_id + batch.len());
+        storage::extend_instance(&env);
+
+        for (i, item) in batch.iter().enumerate() {
+            let id = first_id + i as u32;
+            storage::set_record(
+                &env,
+                &AuditRecord {
+                    id,
+                    operator: operator.clone(),
+                    recipient: item.recipient.clone(),
+                    commitment: item.commitment.clone(),
+                    ciphertext: item.ciphertext,
+                    auditor_key_version: config.auditor_key_version,
+                    timestamp: env.ledger().timestamp(),
+                    ledger: env.ledger().sequence(),
+                },
+            );
+            events::PayoutRecorded {
+                operator: operator.clone(),
+                record_id: id,
+                commitment: item.commitment,
+            }
+            .publish(&env);
+            out_client.transfer(&treasury, &item.recipient, &item.amount);
+        }
+
+        events::FxPayout {
+            operator,
+            token_out,
+            spent_in: amount_in,
+            paid_out: total_out,
+            first_record: first_id,
+        }
+        .publish(&env);
+        Ok(first_id)
+    }
+
     /// Commit money to one deliverable, payable only against a proof.
     ///
     /// The amount is reserved immediately and checked against the operator's
@@ -781,6 +1016,32 @@ impl VeilPay {
 }
 
 impl VeilPay {
+    /// Checks a swap route against the allowlist and returns its payout token.
+    ///
+    /// The route must start at the treasury token \u{2014} that is the only money the
+    /// contract can spend \u{2014} and end at a token this router is allowed to buy.
+    fn check_fx_path(
+        env: &Env,
+        config: &Config,
+        router: &Address,
+        path: &Vec<Address>,
+    ) -> Result<Address, Error> {
+        if path.len() < 2 || path.len() > MAX_FX_PATH {
+            return Err(Error::InvalidFxPath);
+        }
+        if path.get(0).unwrap() != config.token {
+            return Err(Error::InvalidFxPath);
+        }
+        let token_out = path.get(path.len() - 1).unwrap();
+        if token_out == config.token {
+            return Err(Error::InvalidFxPath);
+        }
+        if !fx::is_allowed(env, router, &token_out) {
+            return Err(Error::FxVenueNotAllowed);
+        }
+        Ok(token_out)
+    }
+
     /// A milestone that is still waiting for its proof.
     fn open_milestone(env: &Env, milestone_id: u32) -> Result<Milestone, Error> {
         let milestone =

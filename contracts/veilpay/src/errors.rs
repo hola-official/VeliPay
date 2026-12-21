@@ -50,4 +50,13 @@ pub enum Error {
     MilestoneNotExpired = 29,
     /// The artifact is empty or longer than `MAX_ARTIFACT_LEN`.
     InvalidArtifact = 30,
+    /// This (router, token_out) pair is not an allowlisted FX venue.
+    FxVenueNotAllowed = 31,
+    /// The swap route does not start at the treasury token, does not end at the
+    /// venue token, or is too long.
+    InvalidFxPath = 32,
+    /// Buying the payout would cost more of the treasury than the caller allowed.
+    FxQuoteTooExpensive = 33,
+    /// The swap delivered less than it promised. Should be unreachable.
+    FxOutputShortfall = 34,
 }

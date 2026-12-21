@@ -8,7 +8,7 @@ Companies, DAOs and AI agents need to pay people from a shared treasury without 
 
 Those per-person amounts are hidden, but they are not unchecked: each is a Pedersen commitment, and the contract **adds the commitments up and refuses any batch whose hidden amounts do not sum to the total it reserves** — spend caps enforced on figures the ledger cannot read. Anyone can re-run that check, and it needs no proving system or trusted setup.
 
-**Live on Stellar Testnet:** [`CADPNI3MEF5MEKDMNJZUHXJQJQZJMBIZEL4Q7ZWPMEFMJKR2I5C7QWU5`](https://stellar.expert/explorer/testnet/contract/CADPNI3MEF5MEKDMNJZUHXJQJQZJMBIZEL4Q7ZWPMEFMJKR2I5C7QWU5). Accounts and transaction hashes are in [DEPLOYMENTS.md](DEPLOYMENTS.md).
+**Live on Stellar Testnet:** [`CCQYWKYBJDSMNWIH6NMGEAY2FCTQXSWEHISE4URMTVHKO2A2LO7DHE2V`](https://stellar.expert/explorer/testnet/contract/CCQYWKYBJDSMNWIH6NMGEAY2FCTQXSWEHISE4URMTVHKO2A2LO7DHE2V). Accounts and transaction hashes are in [DEPLOYMENTS.md](DEPLOYMENTS.md).
 
 ## Quickstart
 
@@ -101,8 +101,10 @@ All data is live from the Testnet contract.
 | `settle_with_attestation(milestone_id, artifact, signature)` | nobody (attestor signature) | Release a milestone on the named attestor's signature over the artifact |
 | `settle_with_preimage(milestone_id, artifact)` | nobody (the artifact is the proof) | Release a milestone by presenting the artifact itself |
 | `close_expired_milestone(milestone_id)` | admin | After 90 days, return an unproven milestone's funds to the treasury |
+| `set_fx_venue(router, token_out)` / `remove_fx_venue(router, token_out)` | admin | Allow, or stop, buying one token at one DEX router |
+| `execute_fx_payout(operator, router, path, amount_in_max, batch, deadline)` | operator | Buy the payout currency and pay the batch in one transaction |
 | `update_auditor_key(new_pubkey)` | admin | Rotate the auditor key; records keep their key version |
-| `get_audit_records`, `get_policy`, `get_remaining_budget`, `get_config`, `get_record_count`, `get_reserved`, `get_sealed_batches`, `get_batch_slots`, `get_slot`, `get_claim_digest`, `commit_amount`, `verify_batch_sum`, `get_milestone`, `get_milestones`, `get_milestone_count`, `get_attestation_digest` | — | Reads |
+| `get_audit_records`, `get_policy`, `get_remaining_budget`, `get_config`, `get_record_count`, `get_reserved`, `get_sealed_batches`, `get_batch_slots`, `get_slot`, `get_claim_digest`, `commit_amount`, `verify_batch_sum`, `get_milestone`, `get_milestones`, `get_milestone_count`, `get_attestation_digest`, `get_fx_venues`, `quote_fx_payout` | — | Reads |
 
 `max_per_tx` limits the whole batch, so splitting a payment doesn't get around it. `daily_cap` is a true rolling 24-hour window. Errors: `6` OperatorRevoked, `7` ExceedsMaxPerTx, `8` ExceedsDailyCap, `9` RecipientNotAllowed, `13` InsufficientTreasury, `16` AlreadyClaimed, `17` InvalidClaim, `18` ClaimExceedsBatch, `20` BatchExpired. The full list with hints is at `/docs#errors`.
 
@@ -154,6 +156,22 @@ Settling writes an ordinary audit record, so a milestone payment lands in the sa
 npm run demo:milestone   # commit, forge an attestation (refused), attest properly, pay; then the preimage kind
 ```
 
+## Paying in another currency
+
+The treasury holds one asset. A contractor who wants another is owed an *exact* sum of it, so the swap is quoted backwards: name the output, and bound what the treasury may spend to get it. `execute_fx_payout` buys the payout currency and pays the batch in a single transaction — nobody is half-paid at a stale rate.
+
+That shape puts exchange-rate risk on the employer, which is where it belongs: a contractor who asked for 1,200 of their own currency receives 1,200 of it. `amount_in_max` is the employer's protection — anything dearer is refused with `FxQuoteTooExpensive (#33)` rather than quietly overpaid, because the rate is re-read off the pool when the transaction lands.
+
+The spend policy is checked against `amount_in_max`, not the payout: it is the only figure in money the employer actually holds. What is charged against the rolling budget afterwards is what the swap really cost.
+
+Venues are allowlisted by the admin as `(router, token_out)` pairs. The pair is one decision because a real exchange will sell a worthless token as readily as a good one; given it, the route in between cannot hurt the treasury, since the router guarantees an exact output for at most the bound. On Testnet this is the live [Soroswap](https://docs.soroswap.finance/) router, called directly on-chain — no API key and no off-chain quote service.
+
+The router pulls the input *from VeilPay* and returns the output to it, so VeilPay authorizes a transfer another contract makes on its behalf — scoped to exactly the one pool, token and amount the swap needs. A venue that took the money without delivering is caught by a balance check before anyone is paid.
+
+```bash
+npm run demo:fx   # allowlist Soroswap, quote, refuse two bad venues, then buy and pay in one transaction
+```
+
 ## Receipt format v1
 
 Plaintext is JSON `{ recipient, amount, role, invoiceId, timestamp, salt }`. The commitment is `sha256(plaintext)`. The receipt is encrypted with an ephemeral X25519 key, HKDF-SHA256 (`veilpay-receipt-v1`) and AES-256-GCM, laid out as `ephPub ‖ nonce ‖ tag ‖ ciphertext`.
@@ -164,7 +182,7 @@ Plaintext is JSON `{ recipient, amount, role, invoiceId, timestamp, salt }`. The
 { "mcpServers": { "veilpay": { "command": "node", "args": ["packages/mcp-server/dist/mcp.js"] } } }
 ```
 
-Tools: `check_budget`, `pay_contractor`, `list_audit_receipts`, `commit_milestone`, `prove_milestone`, `list_milestones`. A payment over the agent's caps comes back as `status: "rejected_by_contract"` with the contract's error code.
+Tools: `check_budget`, `pay_contractor`, `list_audit_receipts`, `commit_milestone`, `prove_milestone`, `list_milestones`, `list_fx_venues`, `pay_in_currency`. A payment over the agent's caps comes back as `status: "rejected_by_contract"` with the contract's error code.
 
 ## Security notes
 

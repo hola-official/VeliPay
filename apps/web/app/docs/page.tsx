@@ -19,6 +19,7 @@ const toc = [
   ["solvency", "Proving it adds up"],
   ["claims", "Gasless claims"],
   ["milestones", "Pay on proof"],
+  ["fx", "Other currencies"],
   ["api", "Contract API"],
   ["sdk", "TypeScript SDK"],
   ["agents", "AI agents (MCP)"],
@@ -41,6 +42,8 @@ const api: [string, string, string][] = [
   ["settle_with_attestation(milestone_id, artifact, signature)", "anyone", "Releases a milestone with the named attestor's signature over the artifact. Pays the recipient fixed at creation."],
   ["settle_with_preimage(milestone_id, artifact)", "anyone", "Releases a milestone by presenting the artifact itself."],
   ["close_expired_milestone(milestone_id)", "admin", "After 90 days, returns an unproven milestone's funds to the free treasury."],
+  ["set_fx_venue(router, token_out) · remove_fx_venue(router, token_out)", "admin", "Allows, or stops, buying one token at one DEX router. The pair is one decision."],
+  ["execute_fx_payout(operator, router, path, amount_in_max, batch, deadline)", "operator", "Buys the payout currency and pays the batch in one transaction. Each amount is in the payout token; the caps bind amount_in_max."],
   ["update_auditor_key(new_pubkey)", "admin", "Rotates the auditor key. Old receipts keep their key version."],
   ["get_config · get_policy · get_remaining_budget", "read", "Contract settings, an operator's limits, and what it can still spend in the rolling 24 hours."],
   ["get_audit_records · get_record_count", "read", "Named payout records, 50 per page."],
@@ -48,6 +51,7 @@ const api: [string, string, string][] = [
   ["get_claim_digest(slot_id, to)", "read", "The 32 bytes a claim key signs. Clients can also compute it locally."],
   ["get_milestone · get_milestones · get_milestone_count", "read", "Committed milestones, what each awaits, and what released the ones already paid."],
   ["get_attestation_digest(milestone_id, artifact)", "read", "The 32 bytes an attestor signs. Covers this contract and this milestone."],
+  ["get_fx_venues · quote_fx_payout(router, path, amount_out)", "read", "Allowed venues, and what the treasury would spend right now to pay an exact sum in another currency."],
   ["commit_amount(amount, blinding) · verify_batch_sum(batch_id)", "read", "The commitment for an (amount, blinding) pair, and a re-run of a batch's solvency check against stored state."],
 ];
 
@@ -177,6 +181,13 @@ ciphertext = ephPub(32) || nonce(12) || tag(16) || AES-256-GCM(plaintext)`}</Cod
             <P>There are two kinds of proof, chosen per milestone. An <strong>attestation</strong> milestone stores an attestor&apos;s ed25519 public key, and releases on that attestor&apos;s signature over <C>sha256(domain ‖ contract ‖ milestone_id ‖ artifact)</C>. Because the digest names the contract and the milestone, a signature cannot be replayed onto another milestone or another deployment, and because it covers the artifact, a signature for one deliverable cannot release a milestone by presenting a different one. A <strong>preimage</strong> milestone stores <C>sha256(artifact)</C> and releases when the artifact is presented.</P>
             <P>Be clear about what each one proves. An attestation is a named party vouching that the work landed — a CI bot signing a merged commit, an endpoint signing a receipt — and is only ever as good as that party&apos;s own check. A preimage proves that whoever submitted it knew the artifact, which is not the same as the work being done: treat it as a shared secret, and expect anyone who learns it to be able to trigger the payment. Prefer attestation when the distinction matters.</P>
             <P>Settling writes an ordinary audit record, so a milestone payment appears in the same ledger as every other payout and the auditor needs no separate export. The artifact that released it is stored on the milestone, which ties a payment to the work it paid for. If no proof arrives within 90 days, the admin can return the funds to the free treasury with <C>close_expired_milestone</C>; the operator&apos;s spent budget is not refunded, because the money was withheld from other payouts for that whole window.</P>
+
+            <H2 id="fx">Paying in another currency</H2>
+            <P>The treasury holds one asset. A contractor who wants another is owed an <em>exact</em> sum of it, so the swap is quoted backwards: name the output, and bound what the treasury may spend to get it. <C>execute_fx_payout</C> buys the payout currency and pays the batch in a single transaction, so nobody is ever half-paid at a stale rate — either every contractor is paid in full, or nothing moves.</P>
+            <P>That shape decides who carries exchange-rate risk, and it puts it on the employer. A contractor asked for 1,200 of their own currency and receives 1,200 of it; if the rate moved overnight, the treasury pays more. <C>amount_in_max</C> is the employer&apos;s protection: anything dearer is refused with <C>FxQuoteTooExpensive (#33)</C> rather than quietly overpaid, because the rate is read off the pool again when the transaction lands, not when the form was filled in.</P>
+            <P>The spend policy is checked against <C>amount_in_max</C>, not against the payout. That is the only figure denominated in money the employer actually holds — a cap in treasury currency cannot say anything meaningful about a sum in someone else&apos;s. What is charged against the rolling budget afterwards is what the swap really cost, not the bound.</P>
+            <P>Venues are allowlisted by the admin as <C>(router, token_out)</C> pairs, and the pair matters as much as the router: a real exchange will sell a worthless token as readily as a good one, so &ldquo;which venue&rdquo; and &ldquo;what may be bought there&rdquo; have to be one decision. Given that pair the route in between cannot hurt the treasury, because the router guarantees the output is exact and the input is at most the bound whatever path it takes. On Testnet the venue is the live <a className="underline decoration-line underline-offset-4 hover:text-fg" href="https://docs.soroswap.finance/" target="_blank" rel="noreferrer noopener">Soroswap</a> router, called directly on-chain — no API key, no off-chain quote service.</P>
+            <P>One subtlety worth stating, since it is the part that took the longest to get right: the router pulls the input <em>from VeilPay</em> and sends the output back to it, so VeilPay has to authorize a token transfer that someone else performs on its behalf. The contract grants exactly that, scoped to the one pool, token and amount the swap needs, and nothing more. A venue that tried to move anything else would find itself unauthorized, and one that takes the money without delivering is caught by a balance check before a single contractor is paid.</P>
 
             <H2 id="api">Contract API</H2>
             <div className="mt-5 overflow-x-auto rounded-xl border border-line">

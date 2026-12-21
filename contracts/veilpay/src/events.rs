@@ -87,3 +87,35 @@ pub struct MilestoneClosed {
     pub milestone_id: u32,
     pub released: i128,
 }
+
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct FxVenueSet {
+    #[topic]
+    pub router: Address,
+    #[topic]
+    pub token_out: Address,
+}
+
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct FxVenueRemoved {
+    #[topic]
+    pub router: Address,
+    #[topic]
+    pub token_out: Address,
+}
+
+/// A cross-currency payout. The split across recipients stays in the sealed
+/// receipts; what is public is the rate the treasury actually got.
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct FxPayout {
+    #[topic]
+    pub operator: Address,
+    #[topic]
+    pub token_out: Address,
+    pub spent_in: i128,
+    pub paid_out: i128,
+    pub first_record: u32,
+}

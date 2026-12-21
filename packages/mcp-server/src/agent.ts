@@ -179,3 +179,66 @@ function rejection(e: unknown) {
   }
   throw e;
 }
+
+/** The FX venues the admin has allowed, with the token each may buy. */
+export async function listFxVenues() {
+  const config = await client.getConfig();
+  const venues = await client.getFxVenues();
+  return {
+    treasury_token: config.token,
+    venues: venues.map((v) => ({ router: v.router, buys: v.token_out })),
+  };
+}
+
+/**
+ * Pay a contractor in a currency the treasury does not hold.
+ *
+ * `amount` is in the payout token's own smallest unit, because that token need
+ * not use seven decimals. The contractor receives exactly that; the treasury
+ * spends whatever the pool charges, up to `slippage_bps` over the live quote,
+ * and it is that spend the agent's caps are checked against.
+ */
+export async function payInCurrency(args: {
+  recipient: string;
+  tokenOut: string;
+  amount: string;
+  router?: string;
+  role?: string;
+  slippageBps?: number;
+}) {
+  const recipient = resolveRecipient(args.recipient);
+  const venues = await client.getFxVenues();
+  const venue = venues.find(
+    (v) => v.token_out === args.tokenOut && (!args.router || v.router === args.router),
+  );
+  if (!venue) {
+    return {
+      status: "no_such_venue" as const,
+      message: `No allowlisted venue buys ${args.tokenOut}. Call list_fx_venues, or ask the admin to allow one.`,
+      venues: venues.map((v) => ({ router: v.router, buys: v.token_out })),
+    };
+  }
+  const path = [(await client.getConfig()).token, venue.token_out];
+  const amount = BigInt(args.amount);
+  try {
+    const quoted = await client.quoteFxPayout(venue.router, path, amount);
+    const { hash, result } = await client.executeFxPayout(operator(), {
+      router: venue.router,
+      path,
+      payouts: [{ recipient, amount, role: args.role ?? "Contractor", invoiceId: `AGENT-FX-${Date.now()}` }],
+      slippageBps: args.slippageBps ?? 100,
+    });
+    return {
+      status: "paid" as const,
+      record_id: result,
+      recipient,
+      paid_amount: args.amount,
+      paid_token: venue.token_out,
+      quoted_treasury_spend: fromStroops(quoted),
+      tx_hash: hash,
+      explorer: txUrl(hash),
+    };
+  } catch (e) {
+    return rejection(e);
+  }
+}

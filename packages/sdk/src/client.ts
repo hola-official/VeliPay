@@ -36,6 +36,10 @@ export const ERROR_CODES = {
   28: "MilestoneExpired",
   29: "MilestoneNotExpired",
   30: "InvalidArtifact",
+  31: "FxVenueNotAllowed",
+  32: "InvalidFxPath",
+  33: "FxQuoteTooExpensive",
+  34: "FxOutputShortfall",
 } as const;
 export type ErrorName = (typeof ERROR_CODES)[keyof typeof ERROR_CODES];
 
@@ -74,6 +78,10 @@ export const ERROR_HINTS: Record<ErrorName, { hint: string; retryable: boolean }
   MilestoneExpired: { hint: "The proof window closed and the funds can be reclaimed by the admin. Ask the employer for a new milestone.", retryable: false },
   MilestoneNotExpired: { hint: "The milestone is still live, so its funds cannot be reclaimed yet. Wait for expires_at.", retryable: false },
   InvalidArtifact: { hint: "An artifact must be 1 to 128 bytes.", retryable: false },
+  FxVenueNotAllowed: { hint: "The admin has not allowed this router to buy this token. Call get_fx_venues to see what is allowed.", retryable: false },
+  InvalidFxPath: { hint: "A swap route must start at the treasury token, end at the venue's token, and be 2 to 4 hops.", retryable: false },
+  FxQuoteTooExpensive: { hint: "The rate moved: buying the payout now costs more of the treasury than you allowed. Re-quote and raise amount_in_max, or wait.", retryable: true },
+  FxOutputShortfall: { hint: "The venue took the money and delivered less than it promised. Nothing was paid out. Do not retry this venue; tell the admin.", retryable: false },
 };
 
 export class VeilPayError extends Error {
@@ -161,7 +169,10 @@ export type WriteMethod =
   | "create_milestone"
   | "settle_with_preimage"
   | "settle_with_attestation"
-  | "close_expired_milestone";
+  | "close_expired_milestone"
+  | "set_fx_venue"
+  | "remove_fx_venue"
+  | "execute_fx_payout";
 
 const hex = (v: unknown) => Buffer.from(v as Uint8Array).toString("hex");
 const toRecord = (r: any): AuditRecord => ({
@@ -216,6 +227,9 @@ const toBatch = (b: any): SealedBatch => ({
   expires_at: Number(b.expires_at),
   closed: Boolean(b.closed),
 });
+/** A DEX router the admin trusts, and the token it may be used to buy. */
+export type FxVenue = { router: string; token_out: string };
+
 export type Milestone = {
   id: number;
   operator: string;
@@ -376,13 +390,13 @@ export class VeilPayClient {
   }
 
   /** Settlement-token balance of any account or contract. */
-  async tokenBalance(id: string): Promise<bigint> {
-    const { token } = await this.getConfig();
-    const tx = await (await this.client(undefined, token)).balance({ id });
+  async tokenBalance(id: string, token?: string): Promise<bigint> {
+    const asset = token ?? (await this.getConfig()).token;
+    const tx = await (await this.client(undefined, asset)).balance({ id });
     return tx.result as bigint;
   }
 
-  /** Token balance held by the VeilPay contract. Public, like any SAC balance. */
+  /** Settlement-token balance held by VeilPay. Public, like any SAC balance. */
   async treasuryBalance(): Promise<bigint> {
     return this.tokenBalance(this.network.contractId);
   }
@@ -627,6 +641,67 @@ export class VeilPayClient {
   async closeExpiredMilestone(admin: Signer, milestoneId: number): Promise<TxResult<bigint>> {
     const r = await this.write<bigint>(admin, "close_expired_milestone", { milestone_id: milestoneId });
     return { ...r, result: BigInt(r.result as any) };
+  }
+
+  // ---- paying in a currency the treasury does not hold ----
+
+  async getFxVenues(): Promise<FxVenue[]> {
+    const raw = await this.read<any[]>("get_fx_venues", {});
+    return raw.map((v) => ({ router: v.router, token_out: v.token_out }));
+  }
+
+  /** Admin: allow an operator to buy `tokenOut` at `router`. */
+  async setFxVenue(admin: Signer, router: string, tokenOut: string) {
+    return this.write<void>(admin, "set_fx_venue", { router, token_out: tokenOut });
+  }
+
+  /** Admin: stop an operator buying `tokenOut` at `router`. */
+  async removeFxVenue(admin: Signer, router: string, tokenOut: string) {
+    return this.write<void>(admin, "remove_fx_venue", { router, token_out: tokenOut });
+  }
+
+  /**
+   * What the treasury would spend right now to pay `amountOut` of the venue
+   * token. A quote, not a promise: the rate moves with the pool.
+   */
+  async quoteFxPayout(router: string, path: string[], amountOut: bigint): Promise<bigint> {
+    return BigInt((await this.read("quote_fx_payout", { router, path, amount_out: amountOut })) as any);
+  }
+
+  /**
+   * Pay contractors in a currency the treasury does not hold.
+   *
+   * Each payout's `amount` is in the payout token: the contractor is owed an
+   * exact sum in the money they asked for. `amountInMax` bounds what the
+   * treasury may spend to buy it, and that bound is what the spend policy is
+   * checked against. Defaults to the live quote plus `slippageBps` (1%).
+   */
+  async executeFxPayout(
+    signer: Signer,
+    opts: {
+      router: string;
+      path: string[];
+      payouts: PayoutRequest[];
+      amountInMax?: bigint;
+      slippageBps?: number;
+      deadline?: number;
+    },
+  ): Promise<TxResult<number>> {
+    const batch = await this.prepareBatch(opts.payouts);
+    const totalOut = opts.payouts.reduce((n, p) => n + p.amount, 0n);
+    const bps = BigInt(opts.slippageBps ?? 100);
+    const amountInMax =
+      opts.amountInMax ?? ((await this.quoteFxPayout(opts.router, opts.path, totalOut)) * (10_000n + bps)) / 10_000n;
+    const r = await this.write<number>(signer, "execute_fx_payout", {
+      operator: signer.publicKey,
+      router: opts.router,
+      path: opts.path,
+      amount_in_max: amountInMax,
+      batch,
+      // Soroban compares this to the ledger clock, not the caller's.
+      deadline: BigInt(opts.deadline ?? Math.floor(Date.now() / 1000) + 300),
+    });
+    return { ...r, result: Number(r.result) };
   }
 
   /** Encrypts each receipt to the current auditor key and pays the batch atomically. */

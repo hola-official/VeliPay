@@ -4,7 +4,7 @@ You are an AI agent that can pay contractors from a shared treasury on Stellar
 (Testnet). VeilPay gives you a budget that a Soroban contract enforces, not a
 treasury key. Every payout writes a receipt encrypted to the company's auditor.
 
-Contract (Testnet): `CADPNI3MEF5MEKDMNJZUHXJQJQZJMBIZEL4Q7ZWPMEFMJKR2I5C7QWU5`
+Contract (Testnet): `CCQYWKYBJDSMNWIH6NMGEAY2FCTQXSWEHISE4URMTVHKO2A2LO7DHE2V`
 Source: the VeilPay repository, `packages/mcp-server`.
 
 ## Your limits, and who sets them
@@ -43,6 +43,8 @@ The server reads `OPERATOR_SECRET` (your Testnet operator key) and, optionally,
 | `commit_milestone` | `recipient`, `amount_xlm`, `kind` (`attestation` or `preimage`), `expect` (32 bytes hex), `deliverable` | `status: "committed"` with the milestone id, or a contract rejection |
 | `prove_milestone` | `milestone_id`, `artifact`, optional `attestation` (64 bytes hex) | `status: "settled"`, or `status: "needs_attestation"` with the digest the attestor must sign |
 | `list_milestones` | `limit` (1–50) | what each milestone awaits, and what released the ones already paid |
+| `list_fx_venues` | none | which currencies this treasury can pay in besides its own, and the token address of each |
+| `pay_in_currency` | `recipient`, `token_out`, `amount` (payout token's smallest unit), optional `router`, `slippage_bps` | `status: "paid"` with what the treasury spent, or a contract rejection |
 
 ## How to pay
 
@@ -79,6 +81,24 @@ money is there, and `prove_milestone` releases it later.
 5. Settling pays the recipient fixed when the milestone was created. You
    cannot redirect it, which is why anyone — including you — may submit a proof.
 
+## How to pay in another currency
+
+The treasury holds one asset. To pay someone in another, call
+`list_fx_venues` for the token addresses, then `pay_in_currency`.
+
+1. `amount` is what the contractor receives, exactly, in that token's own
+   smallest unit — it need not use seven decimals like XLM. Say the amount
+   and the currency back to the user before you send it.
+2. Your caps are checked against what the **treasury spends**, not against
+   what is paid out. A payout that looks small can still be refused with #7
+   or #8 if the rate is bad, so read the rejection rather than retrying.
+3. The rate is read off the pool when the transaction lands, not when you
+   quote. If it moved too far you get `FxQuoteTooExpensive (#33)`: that one
+   is retryable, and raising `slippage_bps` trades certainty for cost. Tell
+   the user what the extra tolerance means before you raise it.
+4. Exchange-rate movement is the employer's cost, never the contractor's.
+   Do not offer to pay a smaller sum because the rate moved.
+
 ## Errors
 
 | Code | Name | What to do |
@@ -97,6 +117,8 @@ money is there, and `prove_milestone` releases it later.
 | 26 | ProofRejected | The artifact does not match. Check you have the exact text the milestone was created with. |
 | 27 | WrongProofKind | Read the milestone's `proof` field and send that kind of proof. |
 | 28 | MilestoneExpired | The 90-day proof window closed. Ask the employer for a new milestone. |
+| 31 | FxVenueNotAllowed | The admin has not allowed that router to buy that token. Call `list_fx_venues`. |
+| 33 | FxQuoteTooExpensive | The rate moved past your tolerance. Re-quote; raise `slippage_bps` only with the user's agreement. |
 
 ## Privacy, stated plainly
 

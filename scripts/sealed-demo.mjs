@@ -90,20 +90,28 @@ console.log("batch still verifies from stored state:", stillBalances);
 // 6. An over-committed batch is refused. The slots promise 8 XLM while the
 // batch declares 5, so the commitments cannot open to the declared total and
 // the contract rejects it instead of letting a late claimant find it empty.
+// The amounts are deliberately tiny: the contract checks the caps before the
+// commitment sum, so a larger batch can trip the daily cap first and report
+// #8, which looks like a pass but demonstrates the wrong rule entirely.
 const { slots: greedySlots, blindingSum: greedySum } = sealBatch(
   (await client.getConfig()).auditor_pubkey,
   [
-    { amount: toStroops("4"), payee: "Ada", role: "Engineer", invoiceId: "OVER-001" },
-    { amount: toStroops("4"), payee: "Grace", role: "Designer", invoiceId: "OVER-002" },
+    { amount: toStroops("0.4"), payee: "Ada", role: "Engineer", invoiceId: "OVER-001" },
+    { amount: toStroops("0.4"), payee: "Grace", role: "Designer", invoiceId: "OVER-002" },
   ],
 );
 let overCommitted = "accepted (BUG)";
 try {
-  await client.submitSealedBatch(operator, toStroops("5"), greedySlots, greedySum);
+  await client.submitSealedBatch(operator, toStroops("0.5"), greedySlots, greedySum);
 } catch (e) {
   overCommitted = e.code ? `\`${e.name}\` (#${e.code})` : e.message;
 }
 console.log("over-committed batch:", overCommitted);
+// Assert the rule we meant to show, so a refusal for any other reason is a
+// failure rather than a line in the report that reads as if it passed.
+if (!/#22/.test(overCommitted)) {
+  throw new Error(`the over-committed batch should be refused with BatchNotBalanced (#22), got: ${overCommitted}`);
+}
 
 // Record it.
 appendFileSync(

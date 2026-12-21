@@ -187,6 +187,60 @@ needs no separate auditor path: one view key still opens the whole ledger.
 
 ---
 
+## Paying in another currency
+
+The swap is quoted backwards, because the contractor is owed a sum and not a rate.
+
+```
+  operator                         contract                        Soroswap router
+  --------                         --------                        ---------------
+  name the payout:          execute_fx_payout
+   1,200 of their           caps checked on amount_in_max,
+   currency, and a           the bound in treasury money
+   bound in ours      ->    route checked against the
+                             (router, token_out) allowlist
+                                    |
+                                    |  quote, then authorize exactly
+                                    |  one transfer: amount_in to the pool
+                                    v
+                            swap_tokens_for_exact_tokens  ->  pulls amount_in FROM us
+                                                              sends the exact output TO us
+                                    |
+                                    v
+                            check we really received it
+                            charge what was actually spent
+                            pay each contractor, write receipts
+```
+
+Three decisions carry this design.
+
+**The output is named, not the input.** A contractor who asked for 1,200 of
+their own currency receives 1,200 of it; if the rate moved, the treasury pays
+more. `amount_in_max` is the employer's protection, and anything dearer is
+refused rather than quietly overpaid.
+
+**The caps bind the bound, not the payout.** A cap denominated in treasury
+money cannot say anything meaningful about a sum in someone else's currency.
+What is charged to the rolling budget afterwards is the real cost, not the bound.
+
+**The venue and the token are one allowlist entry.** A real exchange will sell
+a worthless token as readily as a good one, so allowing a router without saying
+what may be bought there would be no restriction at all. Given the pair, the
+route in between cannot hurt the treasury: the router guarantees an exact
+output for at most the bound, whatever path it takes.
+
+The part that needed the most care is authorization. The router pulls the
+input *from VeilPay* and returns the output to it, so VeilPay must authorize a
+transfer that another contract performs on its behalf. It grants exactly one,
+scoped to the pool, token and amount this swap needs. The grant covers only the
+*next* contract call, so the contract reads every balance it needs **before**
+authorizing: a balance read slipped in between would consume the grant and leave
+the swap unauthorized, which is the whole of `Error(Auth, InvalidAction)`. No Soroban test mode can verify this (see
+`contracts/veilpay/src/test_fx.rs`), so `scripts/fx-demo.mjs` is what proves it,
+against the real router on Testnet.
+
+---
+
 ## Failure modes
 
 | What happens | What the user sees | Why it is safe |
@@ -209,6 +263,10 @@ needs no separate auditor path: one view key still opens the whole ledger.
 | The wrong kind of proof | `WrongProofKind (#27)` | Each settle method checks the milestone's own kind |
 | A proof arrives twice | `AlreadySettled (#25)` | Settled before the transfer, like a claimed slot |
 | A milestone is never proven | After 90 days, `MilestoneExpired (#28)`; admin calls `close_expired_milestone` | Funds stay reserved until released, never lost |
+| The exchange rate moves before a payout lands | `FxQuoteTooExpensive (#33)` | The rate is re-read on-chain; the treasury never spends past `amount_in_max` |
+| A venue takes the input and delivers nothing | `FxOutputShortfall (#34)` | The received balance is checked before anyone is paid, and the whole transaction is undone |
+| A venue tries to move treasury funds elsewhere | The transfer is unauthorized | The contract authorizes exactly one transfer, to one pool, for one amount |
+| An unallowed router, or an allowed one used for another token | `FxVenueNotAllowed (#31)` | Venues are allowlisted as (router, token) pairs |
 
 ---
 
@@ -228,6 +286,8 @@ needs no separate auditor path: one view key still opens the whole ledger.
 | Milestone: amount and recipient | Yes. The amount is a call argument and a SAC transfer at settlement |
 | Milestone: deliverable, role, invoice | No, encrypted to the auditor |
 | Milestone: what released it | Yes, the artifact is stored on purpose, so a payment can be tied to the work |
+| Cross-currency payout: the rate the treasury got | Yes — the swap is a public DEX trade |
+| Cross-currency payout: role, invoice, memo | No, encrypted to the auditor as for any other payout |
 
 Hiding amounts needs confidential-token settlement (OpenZeppelin
 `stellar-confidential`). Its spender allowances map directly onto VeilPay's

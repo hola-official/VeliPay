@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // VeilPay agent CLI. TESTNET ONLY.
-import { checkBudget, commitMilestone, listAuditReceipts, listMilestones, payContractor, proveMilestone } from "./agent.js";
+import { checkBudget, commitMilestone, listAuditReceipts, listFxVenues, listMilestones, payContractor, payInCurrency, proveMilestone } from "./agent.js";
 import { generateAttestorKey, preimageExpect } from "@veilpay/sdk";
 
 const [cmd, ...rest] = process.argv.slice(2);
@@ -44,6 +44,9 @@ const usage = `usage: veilpay <command>
                                           commit money to a deliverable; prints the attestor key if it generates one
   prove <milestone-id> --artifact "<text>" [--attestation <hex sig>]
                                           submit the proof; the contract checks it and pays
+  venues                                  currencies this treasury can pay in besides its own
+  pay-in <recipient> <token-address> <amount>
+                                          pay an exact sum in another currency, bought at an allowlisted venue
   demo                                    approved payout, then an over-cap payout the contract rejects`;
 
 try {
@@ -52,6 +55,9 @@ try {
     show(await payContractor({ recipient: rest[0], amountXlm: rest[1], role: flag("role"), invoiceId: flag("invoice") }));
   else if (cmd === "receipts") show(await listAuditReceipts(Number(flag("limit") ?? 10)));
   else if (cmd === "milestones") show(await listMilestones(Number(flag("limit") ?? 10)));
+  else if (cmd === "venues") show(await listFxVenues());
+  else if (cmd === "pay-in" && rest[0] && rest[1] && rest[2])
+    show(await payInCurrency({ recipient: rest[0], tokenOut: rest[1], amount: rest[2], role: flag("role"), router: flag("router") }));
   else if (cmd === "commit" && rest[0] && rest[1]) {
     const deliverable = flag("for");
     if (!deliverable) throw new Error("say what the money is for: --for \"<deliverable>\"");

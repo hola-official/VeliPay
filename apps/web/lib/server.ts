@@ -37,6 +37,14 @@ export type ActionBody =
       role: string;
       deliverable: string;
     }
+  | {
+      /** Pays contractors in a currency the treasury does not hold. */
+      action: "fx-payout";
+      router: string;
+      path: string[];
+      payouts: { recipient: string; amount: string; role: string; invoiceId: string }[];
+      amountInMax: string;
+    }
   /** Releases a preimage milestone by presenting the artifact bytes. */
   | { action: "settle-preimage"; milestoneId: number; artifact: string }
   /** Releases an attestation milestone with the attestor's signature. */
@@ -47,6 +55,7 @@ const HEX64 = /^[0-9a-f]{128}$/;
 const isHex = (h: unknown, max: number): h is string => typeof h === "string" && /^([0-9a-f]{2})+$/.test(h) && h.length <= max * 2;
 
 const G = /^G[A-Z2-7]{55}$/;
+const C = /^C[A-Z2-7]{55}$/;
 const resolve = (r: string) => {
   const c = contractors.find((x) => x.name === r);
   const addr = c?.address ?? r.trim();
@@ -158,6 +167,37 @@ export async function toCall(body: ActionBody, source: string) {
         },
       };
     }
+    case "fx-payout": {
+      if (!Array.isArray(body.payouts) || body.payouts.length === 0) throw new BadRequest("add at least one payout");
+      if (!C.test(String(body.router))) throw new BadRequest("invalid router address");
+      const route = Array.isArray(body.path) ? body.path : [];
+      if (route.length < 2 || route.length > 4 || !route.every((t) => C.test(t))) throw new BadRequest("invalid swap route");
+      if (!/^\d{1,30}$/.test(String(body.amountInMax)) || BigInt(body.amountInMax) <= 0n) throw new BadRequest("invalid spend limit");
+      // Amounts are in the payout token, which need not use 7 decimals, so they
+      // arrive already in that token's smallest unit.
+      const batch = await client.prepareBatch(
+        body.payouts.map((p) => {
+          if (!/^\d{1,30}$/.test(String(p.amount)) || BigInt(p.amount) <= 0n) throw new BadRequest("invalid payout amount");
+          return {
+            recipient: resolve(p.recipient),
+            amount: BigInt(p.amount),
+            role: String(p.role || "Contractor").slice(0, 64),
+            invoiceId: String(p.invoiceId || "").slice(0, 64),
+          };
+        }),
+      );
+      return {
+        method: "execute_fx_payout" as const,
+        args: {
+          operator: source,
+          router: body.router,
+          path: route,
+          amount_in_max: BigInt(body.amountInMax),
+          batch,
+          deadline: BigInt(Math.floor(Date.now() / 1000) + 300),
+        },
+      };
+    }
     case "revoke":
       return { method: "revoke_operator" as const, args: { operator: body.operator || operatorAddress() } };
     default:
@@ -167,7 +207,7 @@ export async function toCall(body: ActionBody, source: string) {
 
 /** Which demo account signs an action: the operator pays, the admin governs. */
 export const demoSignerFor = (action: ActionBody["action"]) =>
-  action === "payout" || action === "sealed" || action === "milestone"
+  action === "payout" || action === "sealed" || action === "milestone" || action === "fx-payout"
     ? demoOperator()
     : // Settling needs no authority at all: the proof is the authority, and the
       // recipient is fixed. The sponsor relays it so a contractor pays no fee.

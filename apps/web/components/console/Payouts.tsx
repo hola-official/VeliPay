@@ -4,6 +4,7 @@ import { fmtXlm, short } from "@/lib/format";
 import type { AppState, Wallet } from "@/lib/types";
 import { useAction } from "@/lib/useAction";
 import { Button, inputCls, NoticeBar, Panel } from "../ui";
+import { FxPayouts } from "./FxPayouts";
 import { SealedPayouts } from "./SealedPayouts";
 
 type Row = { recipient: string; amountXlm: string; role: string; invoiceId: string };
@@ -20,17 +21,17 @@ function parseCsv(text: string): Row[] {
 }
 
 export function Payouts(props: { state: AppState; wallet: Wallet; refresh: () => void }) {
-  const [mode, setMode] = useState<"named" | "sealed">("named");
+  const [mode, setMode] = useState<"named" | "sealed" | "fx">("named");
   return (
     <div className="space-y-5">
       <div className="inline-flex rounded-lg border border-line p-0.5 text-[13px]" role="group" aria-label="Payout type">
-        {([["named", "Pay known addresses"], ["sealed", "Sealed, with claim links"]] as const).map(([id, label]) => (
+        {([["named", "Pay known addresses"], ["sealed", "Sealed, with claim links"], ["fx", "In another currency"]] as const).map(([id, label]) => (
           <button key={id} onClick={() => setMode(id)} aria-pressed={mode === id} className={`rounded-md px-3 py-1.5 font-medium ${mode === id ? "bg-fg text-bg" : "text-mute hover:text-fg"}`}>
             {label}
           </button>
         ))}
       </div>
-      {mode === "named" ? <NamedPayouts {...props} /> : <SealedPayouts {...props} />}
+      {mode === "named" ? <NamedPayouts {...props} /> : mode === "sealed" ? <SealedPayouts {...props} /> : <FxPayouts {...props} />}
     </div>
   );
 }

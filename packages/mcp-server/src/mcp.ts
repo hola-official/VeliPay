@@ -4,7 +4,7 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
-import { checkBudget, commitMilestone, listAuditReceipts, listMilestones, payContractor, proveMilestone } from "./agent.js";
+import { checkBudget, commitMilestone, listAuditReceipts, listFxVenues, listMilestones, payContractor, payInCurrency, proveMilestone } from "./agent.js";
 
 const server = new McpServer({ name: "veilpay", version: "0.1.0" });
 const reply = (v: unknown) => ({
@@ -117,6 +117,54 @@ server.registerTool(
   async ({ limit }) => {
     try {
       return reply(await listMilestones(limit));
+    } catch (e) {
+      return fail(e);
+    }
+  },
+);
+
+server.registerTool(
+  "list_fx_venues",
+  {
+    description:
+      "Which currencies this treasury can pay in besides the one it holds. Each venue is a DEX router together with the single token the admin allowed it to buy. Call this before pay_in_currency to learn the token addresses.",
+    inputSchema: {},
+  },
+  async () => {
+    try {
+      return reply(await listFxVenues());
+    } catch (e) {
+      return fail(e);
+    }
+  },
+);
+
+server.registerTool(
+  "pay_in_currency",
+  {
+    description:
+      "Pay a contractor in a currency the treasury does not hold. The swap and the payout are one transaction, so the contractor is never half-paid at a stale rate, and they receive exactly `amount` — exchange-rate movement is the employer's cost, not theirs. Your caps are checked against what the treasury spends, not against what is paid out, so quote first if you need to know whether it fits. `amount` is in the payout token's own smallest unit: call list_fx_venues for the tokens available.",
+    inputSchema: {
+      recipient: z.string().describe("contractor-1, contractor-2, or a Stellar G... address"),
+      token_out: z.string().regex(/^C[A-Z2-7]{55}$/).describe("The payout token's contract address, from list_fx_venues"),
+      amount: z.string().regex(/^\d{1,30}$/).describe("Exactly what the contractor receives, in the payout token's smallest unit"),
+      router: z.string().regex(/^C[A-Z2-7]{55}$/).optional().describe("Pick a specific venue when more than one buys this token"),
+      role: z.string().max(64).optional(),
+      slippage_bps: z.number().int().min(0).max(1000).optional().describe("How far over the live quote the treasury may go, in basis points. Default 100 (1%)."),
+    },
+  },
+  async (a) => {
+    try {
+      return reply(
+        await payInCurrency({
+          recipient: a.recipient,
+          tokenOut: a.token_out,
+          amount: a.amount,
+          router: a.router,
+          role: a.role,
+          slippageBps: a.slippage_bps,
+        }),
+      );
     } catch (e) {
       return fail(e);
     }

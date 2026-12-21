@@ -272,12 +272,22 @@ const SYNC = [
   // The SDK's built-in Testnet default, used when VEILPAY_CONTRACT_ID is unset.
   "packages/sdk/src/config.ts",
 ];
+// Addresses that are not VeilPay and must survive a redeploy: the settlement
+// token, and the third-party venues the contract trades at. Read from the SDK's
+// own config so the two cannot drift apart.
+const FOREIGN = new Set([token]);
+{
+  const cfg = readFileSync(path("packages/sdk/src/config.ts"), "utf8");
+  const soroswap = cfg.slice(cfg.indexOf("SOROSWAP_TESTNET"), cfg.indexOf("export type NetworkConfig"));
+  for (const id of soroswap.match(CONTRACT_ID) ?? []) FOREIGN.add(id);
+  if (FOREIGN.size < 2) throw new Error("could not read the FX venue addresses; refusing to rewrite contract ids");
+}
+
 for (const file of SYNC) {
   const p = path(file);
   if (!existsSync(p)) continue;
   const before = readFileSync(p, "utf8");
-  // Leave the settlement token (the native XLM SAC) alone.
-  const after = before.replace(CONTRACT_ID, (id) => (id === token ? id : contract));
+  const after = before.replace(CONTRACT_ID, (id) => (FOREIGN.has(id) ? id : contract));
   if (after !== before) {
     writeFileSync(p, after);
     console.log(`updated contract id in ${file}`);
