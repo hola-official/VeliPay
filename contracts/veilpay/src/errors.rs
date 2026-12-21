@@ -30,4 +30,11 @@ pub enum Error {
     /// The claim window closed; the admin can release the funds.
     BatchExpired = 20,
     BatchNotExpired = 21,
+    /// The slot commitments do not sum to `total·G + blinding_sum·H`, so the
+    /// hidden amounts do not add up to the batch's public total. A batch that
+    /// cannot pay every slot in full is rejected outright rather than letting
+    /// late claimants discover it is empty.
+    BatchNotBalanced = 22,
+    /// A slot commitment is not a point on BN254 G1.
+    InvalidCommitment = 23,
 }

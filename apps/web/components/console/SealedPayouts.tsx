@@ -1,6 +1,6 @@
 "use client";
 import { useState } from "react";
-import { encodeClaimLink, sealPayee, type ClaimSecret } from "@veilpay/sdk/claim";
+import { encodeClaimLink, sealBatch, type ClaimSecret } from "@veilpay/sdk/claim";
 import { fmtXlm, toStroops } from "@/lib/format";
 import type { AppState, Wallet } from "@/lib/types";
 import { runAction } from "@/lib/wallet";
@@ -37,20 +37,32 @@ export function SealedPayouts({ state, wallet, refresh }: { state: AppState; wal
     setNotice(null);
     try {
       // Sealing happens here. The claim secrets never leave this browser tab.
-      const sealed = rows.map((r) =>
-        sealPayee(state.config.auditor_pubkey, { amount: toStroops(r.amountXlm), payee: r.payee.trim().slice(0, 80), role: r.role.slice(0, 64), invoiceId: r.invoiceId.slice(0, 64) }),
+      // sealBatch also returns the blinding sum that opens the commitment sum;
+      // the contract refuses the batch unless the hidden amounts add up to it.
+      const { slots, secrets, total: totalStroops, blindingSum } = sealBatch(
+        state.config.auditor_pubkey,
+        rows.map((r) => ({
+          amount: toStroops(r.amountXlm),
+          payee: r.payee.trim().slice(0, 80),
+          role: r.role.slice(0, 64),
+          invoiceId: r.invoiceId.slice(0, 64),
+        })),
       );
-      const totalStroops = sealed.reduce((n, s) => n + BigInt(s.secret.amount), 0n).toString();
-      const { hash } = await runAction(wallet, { action: "sealed", totalStroops, slots: sealed.map((s) => s.slot) });
+      const { hash } = await runAction(wallet, {
+        action: "sealed",
+        totalStroops: totalStroops.toString(),
+        slots,
+        blindingSum,
+      });
       // Find our batch by its first claim key, which works for both signing paths.
       const fresh = await (await fetch("/api/state", { cache: "no-store" })).json();
-      const batch = (fresh.sealed as AppState["sealed"]).find((b) => b.slots[0]?.claim_key === sealed[0].slot.claim_key);
+      const batch = (fresh.sealed as AppState["sealed"]).find((b) => b.slots[0]?.claim_key === slots[0].claim_key);
       if (!batch) throw new Error("The batch was created but could not be read back yet. Refresh in a few seconds.");
       setLinks(
-        sealed.map((s, i) => ({
+        secrets.map((secret, i) => ({
           payee: rows[i].payee,
           amountXlm: rows[i].amountXlm,
-          url: encodeClaimLink(window.location.origin, batch.first_slot + i, s.secret as ClaimSecret),
+          url: encodeClaimLink(window.location.origin, batch.first_slot + i, secret as ClaimSecret),
         })),
       );
       setNotice({ kind: "ok", text: `Sealed batch #${batch.id} created. ${fmtXlm(String(total))} XLM is reserved until claimed.`, hash });

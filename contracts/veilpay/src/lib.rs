@@ -11,16 +11,28 @@
 //! # Sealed batches and claim links
 //!
 //! `create_sealed_batch` pays people without naming them or their amounts:
-//! each slot holds a commitment to (amount, salt) and a one-time claim key.
+//! each slot holds a commitment to (amount, blinding) and a one-time claim key.
 //! Only the batch total is public and checked against the operator's caps.
 //! The total is moved into `Reserved`, and the contract never lets
 //! `Reserved` exceed the treasury, so every outstanding claim is always
 //! funded. `claim` needs no account authorization: the claim key's signature
 //! over (slot, destination) authorizes it, so a sponsor can pay the fee. On
 //! claim, the amount and destination become public (SAC transfer).
+//!
+//! # Solvency of a sealed batch
+//!
+//! Slot commitments are Pedersen commitments on BN254 G1, so they add up:
+//! `create_sealed_batch` checks `Σ commitments == total·G + blinding_sum·H`
+//! and rejects the batch otherwise. The hidden amounts therefore provably sum
+//! to the public total, which is in turn checked against the treasury, so every
+//! slot in an accepted batch is funded. Without this check an employer could
+//! over-commit a batch and leave late claimants with nothing, and no recipient
+//! could tell in advance. See `pedersen`, and `CLAUDE.md` for the one gap this
+//! does not close (per-slot range).
 
 mod errors;
 mod events;
+mod pedersen;
 mod storage;
 mod types;
 
@@ -249,11 +261,16 @@ impl VeilPay {
     /// Rotate the auditor key. Existing records stay readable by the old key only.
     /// Pay up to 20 people without naming them on-chain. Returns the batch id.
     /// Only `total` is public; each slot's amount is hidden in its commitment.
+    /// Create a sealed batch. `blinding_sum` is `Σ blindingᵢ` over the slots and
+    /// opens the commitment sum: the call is rejected unless the slot
+    /// commitments add up to `total·G + blinding_sum·H`, which proves the hidden
+    /// amounts sum to `total` without revealing any of them.
     pub fn create_sealed_batch(
         env: Env,
         operator: Address,
         total: i128,
         slots: Vec<SealedSlot>,
+        blinding_sum: BytesN<32>,
     ) -> Result<u32, Error> {
         let config = storage::get_config(&env)?;
         operator.require_auth();
@@ -290,6 +307,17 @@ impl VeilPay {
             return Err(Error::InsufficientTreasury);
         }
 
+        // The hidden amounts must sum to the public total. Checked after the
+        // cheap validations above so a malformed batch does not pay for curve
+        // arithmetic first.
+        let mut commitments: Vec<BytesN<64>> = Vec::new(&env);
+        for slot in slots.iter() {
+            commitments.push_back(slot.commitment);
+        }
+        if !pedersen::verify_sum(&env, &commitments, total, &blinding_sum) {
+            return Err(Error::BatchNotBalanced);
+        }
+
         Self::add_spend(&env, &operator, buckets, total);
         storage::set_reserved(&env, reserved + total);
 
@@ -316,6 +344,7 @@ impl VeilPay {
                 operator: operator.clone(),
                 total,
                 remaining: total,
+                blinding_sum,
                 first_slot,
                 slot_count: slots.len(),
                 claimed_count: 0,
@@ -350,7 +379,7 @@ impl VeilPay {
         slot_id: u32,
         to: Address,
         amount: i128,
-        salt: BytesN<32>,
+        blinding: BytesN<32>,
         signature: BytesN<64>,
     ) -> Result<(), Error> {
         let config = storage::get_config(&env)?;
@@ -365,7 +394,10 @@ impl VeilPay {
         if amount <= 0 {
             return Err(Error::InvalidAmount);
         }
-        if Self::claim_commitment(&env, amount, &salt) != slot.commitment {
+        // Opens the very commitment that was counted in the batch's sum check,
+        // so the amount claimed here is one of the amounts proven to add up to
+        // the total.
+        if !pedersen::verify_opening(&env, &slot.commitment, amount, &blinding) {
             return Err(Error::InvalidClaim);
         }
         let digest: Bytes = Self::get_claim_digest(env.clone(), slot_id, to.clone()).into();
@@ -498,6 +530,34 @@ impl VeilPay {
         out
     }
 
+    /// The commitment a slot must carry for this (amount, blinding) pair:
+    /// `amount·G + blinding·H`, as big-endian X ‖ Y. Lets a client check its own
+    /// commitment arithmetic against the contract's before sealing a batch.
+    pub fn commit_amount(env: Env, amount: i128, blinding: BytesN<32>) -> Result<BytesN<64>, Error> {
+        if amount <= 0 {
+            return Err(Error::InvalidAmount);
+        }
+        Ok(pedersen::commit(&env, amount, &blinding).to_bytes())
+    }
+
+    /// Whether a batch's stored slots still open to its public total. Always
+    /// true for an accepted batch; exposed so an explorer or a recipient can
+    /// repeat the solvency check rather than trust that it happened.
+    pub fn verify_batch_sum(env: Env, batch_id: u32) -> Result<bool, Error> {
+        let batch = storage::get_batch(&env, batch_id).ok_or(Error::BatchNotFound)?;
+        let mut commitments: Vec<BytesN<64>> = Vec::new(&env);
+        for id in batch.first_slot..batch.first_slot + batch.slot_count {
+            let slot = storage::get_slot(&env, id).ok_or(Error::SlotNotFound)?;
+            commitments.push_back(slot.commitment);
+        }
+        Ok(pedersen::verify_sum(
+            &env,
+            &commitments,
+            batch.total,
+            &batch.blinding_sum,
+        ))
+    }
+
     pub fn get_slot(env: Env, slot_id: u32) -> Result<SlotRecord, Error> {
         storage::get_slot(&env, slot_id).ok_or(Error::SlotNotFound)
     }
@@ -515,13 +575,6 @@ impl VeilPay {
 }
 
 impl VeilPay {
-    fn claim_commitment(env: &Env, amount: i128, salt: &BytesN<32>) -> BytesN<32> {
-        let mut pre = Bytes::from_slice(env, CLAIM_DOMAIN);
-        pre.extend_from_array(&amount.to_be_bytes());
-        pre.append(&Bytes::from(salt.clone()));
-        env.crypto().sha256(&pre).to_bytes()
-    }
-
     fn add_spend(env: &Env, operator: &Address, mut buckets: Vec<SpendBucket>, total: i128) {
         let hour = env.ledger().timestamp() / SECS_PER_HOUR;
         match buckets.last() {

@@ -17,6 +17,8 @@ export type SealedBatch = {
   /** Stroops, as a decimal string. */
   total: string;
   remaining: string;
+  /** Opens the commitment sum, so the solvency check can be repeated here. */
+  blinding_sum: string;
   first_slot: number;
   slot_count: number;
   claimed_count: number;

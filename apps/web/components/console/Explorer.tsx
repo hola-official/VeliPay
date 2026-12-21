@@ -1,7 +1,21 @@
 "use client";
+import { verifyBatchSum } from "@veilpay/sdk/claim";
 import { fmtXlm, short, when, xlmFromStroops } from "@/lib/format";
-import type { AppState } from "@/lib/types";
+import type { AppState, SealedBatch } from "@/lib/types";
 import { ExtLink, Panel, Veil } from "../ui";
+
+/**
+ * Re-runs the contract's solvency check here, in the reader's own browser:
+ * the slot commitments must add up to `total·G + blinding_sum·H`. Nothing is
+ * taken on trust and no amount is revealed.
+ */
+function balances(b: SealedBatch): boolean {
+  try {
+    return verifyBatchSum(b.slots.map((s) => s.commitment), BigInt(b.total), b.blinding_sum);
+  } catch {
+    return false;
+  }
+}
 
 export function Explorer({ state }: { state: AppState }) {
   const { records, explorerUrl, sealed } = state;
@@ -17,7 +31,7 @@ export function Explorer({ state }: { state: AppState }) {
           each amount and receiving address appear only when that link is claimed. Confidential-token settlement is the next milestone.
         </p>
       </div>
-      <Panel title="Solvency" description="The contract never reserves more than it holds, so every unclaimed link is funded.">
+      <Panel title="Solvency" description="The contract never reserves more than it holds, and a batch is refused unless its hidden amounts sum to the total it reserves — so every unclaimed link is funded.">
         <div className="h-2.5 overflow-hidden rounded-full bg-raised" role="img" aria-label={`${fmtXlm(state.reservedXlm)} of ${fmtXlm(state.treasuryXlm)} XLM reserved`}>
           <div className="h-full rounded-full bg-fg/70" style={{ width: `${treasury ? Math.min(100, (reserved / treasury) * 100) : 0}%` }} />
         </div>
@@ -28,7 +42,10 @@ export function Explorer({ state }: { state: AppState }) {
         </dl>
       </Panel>
 
-      <Panel title="Sealed batches" description="One public total per batch. Who is paid, and how much each, stays sealed until a link is claimed.">
+      <Panel
+        title="Sealed batches"
+        description="One public total per batch. Who is paid, and how much each, stays sealed until a link is claimed — and the hidden amounts are still proven to add up to the total."
+      >
         {sealed.length === 0 ? (
           <p className="py-6 text-center text-mute">No sealed batches yet. Create one from Payouts.</p>
         ) : (
@@ -45,6 +62,15 @@ export function Explorer({ state }: { state: AppState }) {
                     {b.closed ? " · closed" : ` · expires ${when(b.expires_at)}`}
                   </p>
                 </div>
+                <p className="mt-1.5 text-xs">
+                  {balances(b) ? (
+                    <span className="text-emerald-300">
+                      Sealed amounts add up to the total — checked in your browser, no amount revealed
+                    </span>
+                  ) : (
+                    <span className="text-mute">Commitment sum could not be checked here</span>
+                  )}
+                </p>
                 <div className="mt-2.5 flex flex-wrap gap-2">
                   {b.slots.map((sl) => (
                     <span key={sl.id} className="inline-flex items-center gap-2">

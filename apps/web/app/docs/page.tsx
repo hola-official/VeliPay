@@ -16,6 +16,7 @@ const toc = [
   ["policy", "Spend policies"],
   ["receipts", "Sealed receipts"],
   ["sealed", "Sealed batches"],
+  ["solvency", "Proving it adds up"],
   ["claims", "Gasless claims"],
   ["api", "Contract API"],
   ["sdk", "TypeScript SDK"],
@@ -32,20 +33,22 @@ const api: [string, string, string][] = [
   ["deposit_treasury(from, amount)", "from", "Moves tokens into the contract treasury."],
   ["withdraw_treasury(to, amount)", "admin", "Recovers free funds. Funds reserved for claim links cannot be withdrawn."],
   ["execute_confidential_payout(operator, batch)", "operator", "Pays up to 20 known addresses and stores a sealed receipt for each."],
-  ["create_sealed_batch(operator, total, slots)", "operator", "Reserves a public total for up to 20 unnamed payees, one claim slot each."],
-  ["claim(slot_id, to, amount, salt, signature)", "anyone", "Pays one slot to `to`. Authorized by the slot's one-time claim key, so a sponsor can submit it."],
+  ["create_sealed_batch(operator, total, slots, blinding_sum)", "operator", "Reserves a public total for up to 20 unnamed payees, one claim slot each. Refused unless the slots' hidden amounts sum to the total."],
+  ["claim(slot_id, to, amount, blinding, signature)", "anyone", "Pays one slot to `to`. Authorized by the slot's one-time claim key, so a sponsor can submit it."],
   ["close_expired_batch(batch_id)", "admin", "After 30 days, releases a batch's unclaimed funds back to the free treasury."],
   ["update_auditor_key(new_pubkey)", "admin", "Rotates the auditor key. Old receipts keep their key version."],
   ["get_config · get_policy · get_remaining_budget", "read", "Contract settings, an operator's limits, and what it can still spend in the rolling 24 hours."],
   ["get_audit_records · get_record_count", "read", "Named payout records, 50 per page."],
   ["get_reserved · get_batch_count · get_sealed_batches · get_sealed_batch · get_batch_slots · get_slot", "read", "Sealed batches, their slots and the total reserved for claims."],
   ["get_claim_digest(slot_id, to)", "read", "The 32 bytes a claim key signs. Clients can also compute it locally."],
+  ["commit_amount(amount, blinding) · verify_batch_sum(batch_id)", "read", "The commitment for an (amount, blinding) pair, and a re-run of a batch's solvency check against stored state."],
 ];
 
 const privacy: [string, string, "private" | "public" | "verifiable"][] = [
   ["Role, invoice and payee name", "Encrypted to the auditor's key in every receipt", "private"],
-  ["Who a sealed batch pays, and how much each", "Hidden behind a commitment until that link is claimed", "private"],
+  ["Who a sealed batch pays, and how much each", "Hidden behind a Pedersen commitment until that link is claimed", "private"],
   ["Receipt integrity", "sha256 commitments stored on-chain", "verifiable"],
+  ["A sealed batch adds up", "The contract checks the hidden amounts sum to the public total, without seeing them", "verifiable"],
   ["Solvency of claim links", "The contract never reserves more than the treasury holds", "verifiable"],
   ["Spending limits and batch totals", "Stored and enforced by the contract", "public"],
   ["Named payouts: recipient and amount", "Part of the XLM transfer", "public"],
@@ -141,14 +144,20 @@ key        = HKDF-SHA256(X25519(ephemeral, auditor), salt = ephPub || auditorPub
 ciphertext = ephPub(32) || nonce(12) || tag(16) || AES-256-GCM(plaintext)`}</Code>
 
             <H2 id="sealed">Sealed batches and claim links</H2>
-            <P>A sealed batch pays up to 20 people without naming them on-chain. The employer&apos;s browser creates, for each payee, a random salt and a one-time ed25519 claim key, then sends the contract only:</P>
+            <P>A sealed batch pays up to 20 people without naming them on-chain. The employer&apos;s browser creates, for each payee, a random blinding factor and a one-time ed25519 claim key, then sends the contract only:</P>
             <ul className="mt-4 list-disc space-y-2 pl-5 leading-relaxed text-mute marker:text-dim">
               <li>the batch <C>total</C>, checked against the operator&apos;s limits;</li>
-              <li>per slot, <C>commitment = sha256(&quot;veilpay-claim-v1&quot; ‖ amount ‖ salt)</C>;</li>
-              <li>per slot, the claim key&apos;s public half and a receipt sealed to the auditor.</li>
+              <li>per slot, <C>commitment = amount·G + blinding·H</C> on BN254 G1;</li>
+              <li>per slot, the claim key&apos;s public half and a receipt sealed to the auditor;</li>
+              <li>once per batch, <C>blinding_sum = Σ blinding</C>.</li>
             </ul>
-            <P>The total moves into a <C>Reserved</C> counter that the contract never lets exceed the treasury, so every outstanding link is funded. A batch can never pay out more than its total, even if its slots promise more. Links expire after 30 days, after which the admin can release what is left.</P>
-            <Code label="Claim link">{`https://<host>/claim#v1.<slotId>.<claimKey>.<amount>.<salt>`}</Code>
+            <P>The total moves into a <C>Reserved</C> counter that the contract never lets exceed the treasury, so every outstanding link is funded. Links expire after 30 days, after which the admin can release what is left.</P>
+
+            <H2 id="solvency">Proving a batch adds up</H2>
+            <P>Commitments like these are additively homomorphic, so the contract can check a batch without opening it. It adds the slot commitments and requires the result to equal <C>total·G + blinding_sum·H</C>. Because nobody knows <C>log<sub>G</sub>(H)</C> — <C>H</C> comes out of a hash, not out of <C>G</C> — the only way to satisfy that equation is for the hidden amounts to really sum to the declared total.</P>
+            <P>This matters because the alternative is worse than it looks. Without the check an employer could seal slots promising 800 XLM into a batch reserving 500, and nothing would be visibly wrong: early claimants would be paid in full and the shortfall would surface only when a late claimant found the batch empty. No recipient could tell their link was underfunded. Now such a batch is refused outright, and anyone can repeat the check — the Explorer does it in your browser from public data, and <C>verify_batch_sum</C> re-runs it on-chain.</P>
+            <P>One gap remains, and it is worth naming: the check constrains the <em>sum</em>, not each part. A malicious employer could commit to an amount outside the sensible range so that the field arithmetic still balances. Such a slot is unclaimable rather than profitable — the amount would not be representable as a payout — so this costs the employer rather than stealing from anyone, but closing it properly needs a per-slot range proof, which is the next piece of work.</P>
+            <Code label="Claim link">{`https://<host>/claim#v2.<slotId>.<claimKey>.<amount>.<blinding>`}</Code>
             <P>Everything after <C>#</C> stays in the browser; it is never sent to the server. Treat a link like cash: whoever holds it can claim it. The recipient allowlist does not apply to sealed batches, since recipients are unknown when the batch is created.</P>
 
             <H2 id="claims">Gasless claims and passkey wallets</H2>

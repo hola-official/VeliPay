@@ -1,7 +1,7 @@
 import { contract, Keypair, rpc, TransactionBuilder } from "@stellar/stellar-sdk";
 import { TESTNET, type NetworkConfig } from "./config.js";
 import { openReceipt, sealReceipt, type OpenedReceipt, type Receipt } from "./receipt.js";
-import { sealPayee, signClaim, type ClaimSecret, type SealedPayee, type SealedSlotData } from "./claim.js";
+import { sealBatch, signClaim, type ClaimSecret, type SealedPayee, type SealedSlotData } from "./claim.js";
 
 /** Contract error codes, mirroring contracts/veilpay/src/errors.rs. */
 export const ERROR_CODES = {
@@ -26,6 +26,8 @@ export const ERROR_CODES = {
   19: "BatchNotFound",
   20: "BatchExpired",
   21: "BatchNotExpired",
+  22: "BatchNotBalanced",
+  23: "InvalidCommitment",
 } as const;
 export type ErrorName = (typeof ERROR_CODES)[keyof typeof ERROR_CODES];
 
@@ -50,11 +52,13 @@ export const ERROR_HINTS: Record<ErrorName, { hint: string; retryable: boolean }
   TooManyRecipients: { hint: "The allowlist holds at most 100 addresses.", retryable: false },
   SlotNotFound: { hint: "This claim link points to a payout that does not exist on this contract. Check the link.", retryable: false },
   AlreadyClaimed: { hint: "This payout was already claimed. Each claim link works once.", retryable: false },
-  InvalidClaim: { hint: "The amount or salt in the claim link does not match the sealed payout. The link is damaged.", retryable: false },
+  InvalidClaim: { hint: "The amount or blinding factor in the claim link does not match the sealed payout. The link is damaged.", retryable: false },
   ClaimExceedsBatch: { hint: "The batch was over-committed and has no funds left for this claim. Contact the employer.", retryable: false },
   BatchNotFound: { hint: "No sealed batch with this id.", retryable: false },
   BatchExpired: { hint: "The claim window closed. Ask the employer to pay again.", retryable: false },
   BatchNotExpired: { hint: "Unclaimed funds can be released only after the 30-day claim window.", retryable: true },
+  BatchNotBalanced: { hint: "The sealed amounts do not add up to the batch total, so some payees could not be paid. Re-seal the batch with a total equal to the sum of the amounts; sealBatch does this for you.", retryable: false },
+  InvalidCommitment: { hint: "A slot commitment is not a valid curve point. Re-seal the batch with the SDK rather than hand-building slots.", retryable: false },
 };
 
 export class VeilPayError extends Error {
@@ -157,6 +161,8 @@ export type SealedBatch = {
   operator: string;
   total: bigint;
   remaining: bigint;
+  /** Opens the commitment sum: `Σ commitments == total·G + blinding_sum·H`. */
+  blinding_sum: string;
   first_slot: number;
   slot_count: number;
   claimed_count: number;
@@ -181,6 +187,7 @@ const toBatch = (b: any): SealedBatch => ({
   operator: b.operator,
   total: BigInt(b.total),
   remaining: BigInt(b.remaining),
+  blinding_sum: hex(b.blinding_sum),
   first_slot: Number(b.first_slot),
   slot_count: Number(b.slot_count),
   claimed_count: Number(b.claimed_count),
@@ -400,28 +407,50 @@ export class VeilPayClient {
   }
 
   /**
+   * Asks the contract whether a batch's stored slots still open to its public
+   * total. Always true for an accepted batch; useful to show that the solvency
+   * check is reproducible rather than taken on trust.
+   */
+  async verifyBatchSum(batchId: number): Promise<boolean> {
+    return Boolean(await this.read("verify_batch_sum", { batch_id: batchId }));
+  }
+
+  /**
+   * The commitment the contract computes for this (amount, blinding) pair.
+   * `claimCommitment` computes the same point locally; comparing the two checks
+   * that the SDK and the deployed contract agree on the curve arithmetic.
+   */
+  async commitAmount(amount: bigint, blinding: string): Promise<string> {
+    return hex(await this.read("commit_amount", { amount, blinding: buf(blinding) }));
+  }
+
+  /**
    * Seals payees for a batch (see `sealPayee`) and creates it on-chain.
    * Returns the claim secrets with their slot ids; hand each one to its payee only.
    */
   async createSealedBatch(signer: Signer, payees: SealedPayee[]) {
     const { auditor_pubkey } = await this.getConfig();
-    const sealed = payees.map((p) => sealPayee(auditor_pubkey, p));
-    const total = payees.reduce((n, p) => n + p.amount, 0n);
-    const r = await this.submitSealedBatch(signer, total, sealed.map((s) => s.slot));
+    const { slots, secrets, total, blindingSum } = sealBatch(auditor_pubkey, payees);
+    const r = await this.submitSealedBatch(signer, total, slots, blindingSum);
     const batch = await this.getSealedBatch(r.batchId);
     return {
       hash: r.hash,
       batch,
-      claims: sealed.map((s, i) => ({ slotId: batch.first_slot + i, secret: s.secret })),
+      claims: secrets.map((secret, i) => ({ slotId: batch.first_slot + i, secret })),
     };
   }
 
-  /** Submits already-sealed slots (e.g. sealed in a browser that keeps the secrets). */
-  async submitSealedBatch(signer: Signer, total: bigint, slots: SealedSlotData[]) {
+  /**
+   * Submits already-sealed slots (e.g. sealed in a browser that keeps the
+   * secrets). `blindingSum` opens the commitment sum: the contract rejects the
+   * batch unless the slots add up to `total`.
+   */
+  async submitSealedBatch(signer: Signer, total: bigint, slots: SealedSlotData[], blindingSum: string) {
     const r = await this.write<number>(signer, "create_sealed_batch", {
       operator: signer.publicKey,
       total,
       slots: slots.map((s) => ({ commitment: buf(s.commitment), claim_key: buf(s.claim_key), ciphertext: buf(s.ciphertext) })),
+      blinding_sum: buf(blindingSum),
     });
     return { hash: r.hash, batchId: Number(r.result) };
   }
@@ -430,12 +459,12 @@ export class VeilPayClient {
    * Submits a claim. `sponsor` only pays the fee: the contract authorizes the
    * claim by the claim key's signature, not by the sponsor.
    */
-  async submitClaim(sponsor: Signer, c: { slotId: number; to: string; amount: bigint; salt: string; signature: string }) {
+  async submitClaim(sponsor: Signer, c: { slotId: number; to: string; amount: bigint; blinding: string; signature: string }) {
     return this.write<null>(sponsor, "claim", {
       slot_id: c.slotId,
       to: c.to,
       amount: c.amount,
-      salt: buf(c.salt),
+      blinding: buf(c.blinding),
       signature: buf(c.signature),
     });
   }
@@ -443,7 +472,7 @@ export class VeilPayClient {
   /** Signs and submits a claim in one step, for Node scripts holding the link. */
   async claimWithSecret(sponsor: Signer, slotId: number, to: string, secret: ClaimSecret) {
     const digest = await this.getClaimDigest(slotId, to);
-    return this.submitClaim(sponsor, { slotId, to, amount: BigInt(secret.amount), salt: secret.salt, signature: signClaim(secret.seed, digest) });
+    return this.submitClaim(sponsor, { slotId, to, amount: BigInt(secret.amount), blinding: secret.blinding, signature: signClaim(secret.seed, digest) });
   }
 
   /** Encrypts each receipt to the current auditor key and pays the batch atomically. */

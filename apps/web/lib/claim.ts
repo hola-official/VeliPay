@@ -31,10 +31,10 @@ export async function slotStatus(slotId: number, to?: string): Promise<SlotStatu
   return json;
 }
 
-/** The link's amount and salt must reproduce the on-chain commitment. */
+/** The link's amount and blinding must reproduce the on-chain commitment. */
 export const linkMatchesChain = (s: ClaimSecret, commitment: string) => {
   try {
-    return claimCommitment(BigInt(s.amount), s.salt) === commitment;
+    return claimCommitment(BigInt(s.amount), s.blinding) === commitment;
   } catch {
     return false;
   }
@@ -62,5 +62,5 @@ export async function sponsoredCreate(slotId: number, address: string, seedHex: 
 /** Signs the claim digest locally with the link's one-time key and asks the sponsor to submit it. */
 export async function submitClaim(contractId: string, slotId: number, to: string, secret: ClaimSecret) {
   const signature = signClaim(secret.seed, claimDigest(contractId, slotId, to));
-  return (await post<{ hash: string }>({ step: "claim", slotId, to, amount: secret.amount, salt: secret.salt, signature })).hash;
+  return (await post<{ hash: string }>({ step: "claim", slotId, to, amount: secret.amount, blinding: secret.blinding, signature })).hash;
 }

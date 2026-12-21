@@ -50,7 +50,7 @@ export async function GET(req: Request) {
 type Body =
   | { step: "account-build"; address: string; slotId: number }
   | { step: "account-submit"; xdr: string; address: string }
-  | { step: "claim"; slotId: number; to: string; amount: string; salt: string; signature: string };
+  | { step: "claim"; slotId: number; to: string; amount: string; blinding: string; signature: string };
 
 /** Only this exact transaction is ever co-signed by the sponsor. */
 function checkSponsoredCreate(tx: Transaction, sponsorId: string, address: string) {
@@ -105,13 +105,13 @@ export async function POST(req: Request) {
 
     if (body.step === "claim") {
       if (!G.test(body.to) && !/^C[A-Z2-7]{55}$/.test(body.to)) throw new BadRequest("invalid destination");
-      if (!/^\d{1,30}$/.test(body.amount) || !HEX(32).test(body.salt) || !HEX(64).test(body.signature)) throw new BadRequest("malformed claim");
+      if (!/^\d{1,30}$/.test(body.amount) || !HEX(32).test(body.blinding) || !HEX(64).test(body.signature)) throw new BadRequest("malformed claim");
       // Simulation runs first, so a bad claim costs the sponsor nothing.
       const r = await client.submitClaim(s, {
         slotId: Number(body.slotId),
         to: body.to,
         amount: BigInt(body.amount),
-        salt: body.salt,
+        blinding: body.blinding,
         signature: body.signature,
       });
       return Response.json({ hash: r.hash });

@@ -21,9 +21,15 @@ export type ActionBody =
   | { action: "deposit"; amountXlm: string }
   | { action: "policy"; operator?: string; maxPerTxXlm: string; dailyCapXlm: string; allowed?: string[] }
   | { action: "revoke"; operator?: string }
-  | { action: "sealed"; totalStroops: string; slots: { commitment: string; claim_key: string; ciphertext: string }[] };
+  | {
+      action: "sealed";
+      totalStroops: string;
+      slots: { commitment: string; claim_key: string; ciphertext: string }[];
+      blindingSum: string;
+    };
 
 const HEX32 = /^[0-9a-f]{64}$/;
+const HEX64 = /^[0-9a-f]{128}$/;
 const isHex = (h: unknown, max: number): h is string => typeof h === "string" && /^([0-9a-f]{2})+$/.test(h) && h.length <= max * 2;
 
 const G = /^G[A-Z2-7]{55}$/;
@@ -68,8 +74,9 @@ export async function toCall(body: ActionBody, source: string) {
       const slots = Array.isArray(body.slots) ? body.slots : [];
       if (slots.length < 1 || slots.length > 20) throw new BadRequest("a sealed batch has 1 to 20 payees");
       for (const sl of slots)
-        if (!HEX32.test(sl.commitment) || !HEX32.test(sl.claim_key) || !isHex(sl.ciphertext, 1024)) throw new BadRequest("malformed sealed slot");
+        if (!HEX64.test(sl.commitment) || !HEX32.test(sl.claim_key) || !isHex(sl.ciphertext, 1024)) throw new BadRequest("malformed sealed slot");
       if (!/^\d{1,30}$/.test(String(body.totalStroops))) throw new BadRequest("invalid total");
+      if (!HEX32.test(String(body.blindingSum))) throw new BadRequest("invalid blinding sum");
       return {
         method: "create_sealed_batch" as const,
         args: {
@@ -80,6 +87,7 @@ export async function toCall(body: ActionBody, source: string) {
             claim_key: Buffer.from(sl.claim_key, "hex"),
             ciphertext: Buffer.from(sl.ciphertext, "hex"),
           })),
+          blinding_sum: Buffer.from(body.blindingSum, "hex"),
         },
       };
     }
