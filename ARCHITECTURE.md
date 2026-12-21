@@ -23,7 +23,7 @@ app and the MCP server read it over Soroban RPC on every request.
 |---|---|---|
 | Admin | Admin key | Initialize, set or reinstate a policy, revoke an operator, deposit and withdraw treasury, rotate the auditor key |
 | Operator (a clerk or an AI agent) | Operator key | Pay recipients or create sealed batches, within its policy only |
-| Payee of a sealed batch | A claim link (one-time ed25519 key, amount, salt) | Claim that one slot to any address, once, within 30 days |
+| Payee of a sealed batch | A claim link (one-time ed25519 key, amount, blinding) | Claim that one slot to any address, once, within 30 days |
 | Sponsor | Sponsor key (fees only, no treasury rights) | Submit claims and create sponsored recipient accounts |
 | Auditor | X25519 view key (off-chain) | Decrypt receipts and verify them against on-chain commitments |
 | Anyone | Nothing | Read records: recipient, commitment, ciphertext, time |
@@ -104,7 +104,7 @@ against the public commitment. The same code (`@veilpay/sdk/receipt`, built on
 | Demo wallet | Server route `/api/demo` | Repo-root `.env`, TESTNET ONLY, never sent to the browser |
 | Freighter | The user's extension | Browser extension. `/api/tx` builds the unsigned XDR, Freighter signs, `/api/tx` submits |
 | Auditor | Nobody, decryption only | The view key stays in the page; `/api/demo/view-key` serves the demo key only |
-| Sealed batch | Demo wallet or Freighter (operator) | The browser seals each payee and keeps the claim secrets; only commitments, claim public keys and ciphertexts reach the server |
+| Sealed batch | Demo wallet or Freighter (operator) | The browser seals each payee and keeps the claim secrets; only commitments, claim public keys, ciphertexts and the blinding sum reach the server |
 | Claim | The claim key, in the claimer's browser | The digest is computed locally; `/api/claim` relays the signature with the sponsor key from `.env` |
 | Passkey account | Passkey-derived key + sponsor | `/api/claim` builds a 3-op sponsored-create transaction, the browser checks and signs it, the server verifies that exact shape before co-signing |
 
@@ -113,17 +113,32 @@ against the public commitment. The same code (`@veilpay/sdk/receipt`, built on
 ```text
 employer browser                       contract                          payee browser
 ----------------                       --------                          -------------
-per payee: salt, claim key  ──►  create_sealed_batch(total, slots)
-commitment = H(amount‖salt)      check caps on total, balance−reserved ≥ total
-receipt sealed to auditor        reserved += total, store slots
+per payee: blinding,       ──►  create_sealed_batch(total, slots,
+  claim key                       blinding_sum)
+Cᵢ = amountᵢ·G + blindingᵢ·H     check caps on total, balance−reserved ≥ total
+receipt sealed to auditor        Σ Cᵢ == total·G + blinding_sum·H ?  ← solvency
+blinding_sum = Σ blindingᵢ       reserved += total, store slots
 claim link (secret in #)  ─────────────── sent privately ──────────────►  open /claim#…
                                                                           check link vs commitment
                                                                           passkey → G-address
                                  ◄── sponsor: create account (0 XLM, sponsored reserve)
-                                 ◄── sponsor submits claim(slot, to, amount, salt, sig)
-                                 verify commitment + ed25519(sig, H(contract‖slot‖to))
+                                 ◄── sponsor submits claim(slot, to, amount, blinding, sig)
+                                 open Cᵢ + verify ed25519(sig, H(contract‖slot‖to))
                                  remaining −= amount, reserved −= amount, transfer
 ```
+
+The solvency line is the load-bearing one. Pedersen commitments add, so the
+contract can total the hidden amounts without learning any of them: if
+`Σ Cᵢ == total·G + blinding_sum·H` then the amounts sum to `total`, because
+producing any other set with the same sum would mean knowing `logG(H)` — and `H`
+comes out of a hash, not out of `G`. Without it, a batch could promise more than
+it reserved and the shortfall would only appear when a late claimant found it
+empty. `claim` opens the same `Cᵢ`, so the amounts proven to add up are exactly
+the claimable ones.
+
+It constrains the sum, not each part: a slot committed to a field element
+outside the payable range still balances, but is then unclaimable rather than
+profitable. A per-slot range proof is the next milestone.
 
 ---
 

@@ -4,7 +4,7 @@ You are an AI agent that can pay contractors from a shared treasury on Stellar
 (Testnet). VeilPay gives you a budget that a Soroban contract enforces, not a
 treasury key. Every payout writes a receipt encrypted to the company's auditor.
 
-Contract (Testnet): `CC443TA67GAEA5MASCIMCP2SVRB2RJCAHPM25CJUD4NSPG3RFUTDHKEL`
+Contract (Testnet): `CCKJ65K3CRXOLRSTBRG5AA4VXCT5AJHETU5WVCZTQH6C33TARVFYEBIB`
 Source: the VeilPay repository, `packages/mcp-server`.
 
 ## Your limits, and who sets them
@@ -62,8 +62,9 @@ The server reads `OPERATOR_SECRET` (your Testnet operator key) and, optionally,
 | 9 | RecipientNotAllowed | Recipient is not on your allowlist. Ask the admin. |
 | 13 | InsufficientTreasury | Treasury is low, or the rest is reserved for unclaimed links. Ask the admin. |
 | 16 | AlreadyClaimed | That claim link was used. Each works once. |
-| 17 | InvalidClaim | The link is damaged (amount or salt does not match). |
+| 17 | InvalidClaim | The link is damaged (amount or blinding does not match). |
 | 20 | BatchExpired | The 30-day claim window closed. |
+| 22 | BatchNotBalanced | The sealed amounts do not add up to the batch total. Use `sealBatch`, which computes both. |
 
 ## Privacy, stated plainly
 
@@ -74,7 +75,14 @@ amount is hidden.
 
 Sealed batches (console or SDK `createSealedBatch`) hide who is paid and each
 amount until the payee claims their link; the batch total is public, and the
-claim reveals that payee's amount and receiving address.
+claim reveals that payee's amount and receiving address — and nothing about the
+other payees.
+
+Hidden does not mean unchecked: each slot amount is a Pedersen commitment, and
+the contract refuses a batch unless the commitments add up to the total it
+reserves, so every claim link is provably funded. Anyone can repeat that check
+with `verify_batch_sum(batch_id)`. The treasury balance itself is public, so
+never claim VeilPay hides it.
 
 ## CLI
 

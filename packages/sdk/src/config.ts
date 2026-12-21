@@ -5,7 +5,7 @@ export const TESTNET = {
   rpcUrl: "https://soroban-testnet.stellar.org",
   horizonUrl: "https://horizon-testnet.stellar.org",
   networkPassphrase: Networks.TESTNET,
-  contractId: "CC443TA67GAEA5MASCIMCP2SVRB2RJCAHPM25CJUD4NSPG3RFUTDHKEL",
+  contractId: "CCKJ65K3CRXOLRSTBRG5AA4VXCT5AJHETU5WVCZTQH6C33TARVFYEBIB",
   explorerUrl: "https://stellar.expert/explorer/testnet",
 } as const;
 

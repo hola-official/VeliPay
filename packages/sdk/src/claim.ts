@@ -89,8 +89,19 @@ export type SealedPayoutReceipt = {
 export function claimCommitment(amount: bigint, blindingHex: string): string {
   if (amount <= 0n || amount >= 1n << 127n) throw new ReceiptError("amount out of range");
   if (hexToBytes(blindingHex).length !== 32) throw new ReceiptError("blinding must be 32 bytes");
-  const commitment = Point.BASE.multiply(amount).add(H.multiply(scalar(blindingHex)));
+  const commitment = mul(Point.BASE, amount).add(mul(H, scalar(blindingHex)));
   return pointToHex(commitment);
+}
+
+/**
+ * Scalar multiplication that matches the host's `g1_msm`, which takes a zero
+ * scalar to the point at infinity. noble rejects a zero scalar instead, so a
+ * slot committed with a zero blinding would otherwise make the SDK and the
+ * contract disagree. `randomBlinding` never produces zero, but a hand-built
+ * link might.
+ */
+function mul(p: InstanceType<typeof Point>, k: bigint) {
+  return k === 0n ? Point.ZERO : p.multiply(k);
 }
 
 /** A uniform blinding factor in [1, r). */

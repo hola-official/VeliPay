@@ -6,7 +6,9 @@ Companies, DAOs and AI agents need to pay people from a shared treasury without 
 
 **Sealed batches** go further: the chain sees one total, and each payee gets a private claim link. The contract keeps a solvency reserve so every link is funded, and claims are gasless. A recipient with no wallet taps a passkey, gets a sponsored Stellar account, and the contract checks a one-time signature that binds the payment to that address.
 
-**Live on Stellar Testnet:** [`CC443TA67GAEA5MASCIMCP2SVRB2RJCAHPM25CJUD4NSPG3RFUTDHKEL`](https://stellar.expert/explorer/testnet/contract/CC443TA67GAEA5MASCIMCP2SVRB2RJCAHPM25CJUD4NSPG3RFUTDHKEL). Accounts and transaction hashes are in [DEPLOYMENTS.md](DEPLOYMENTS.md).
+Those per-person amounts are hidden, but they are not unchecked: each is a Pedersen commitment, and the contract **adds the commitments up and refuses any batch whose hidden amounts do not sum to the total it reserves** — spend caps enforced on figures the ledger cannot read. Anyone can re-run that check, and it needs no proving system or trusted setup.
+
+**Live on Stellar Testnet:** [`CCKJ65K3CRXOLRSTBRG5AA4VXCT5AJHETU5WVCZTQH6C33TARVFYEBIB`](https://stellar.expert/explorer/testnet/contract/CCKJ65K3CRXOLRSTBRG5AA4VXCT5AJHETU5WVCZTQH6C33TARVFYEBIB). Accounts and transaction hashes are in [DEPLOYMENTS.md](DEPLOYMENTS.md).
 
 ## Quickstart
 
@@ -69,7 +71,8 @@ All data is live from the Testnet contract.
 | Recipient address | Contract record and transfer | Yes |
 | Payout amount (named payouts) | Transaction arguments and the XLM `transfer` event | **Yes, in this version** |
 | Sealed batch total | Contract state, checked against the caps | Yes |
-| Sealed payee and per-person amount | Commitment + receipt sealed to the auditor | No, until claimed |
+| Sealed payee and per-person amount | Pedersen commitment + receipt sealed to the auditor | No, until that slot is claimed |
+| That the sealed amounts sum to the batch total | Checked on-chain against the commitments | Yes — provable by anyone, and reveals no amount |
 | Claimed slot: amount, destination, slot→batch | The claim's XLM transfer | **Yes**, but no name, role or invoice |
 | Claim key (one-time ed25519) | Only in the claim link's URL fragment | No, never sent to the server |
 | Treasury balance and amount reserved for claims | Contract state | Yes |
@@ -91,22 +94,40 @@ All data is live from the Testnet contract.
 | `deposit_treasury(from, amount)` | anyone | Fund the treasury |
 | `withdraw_treasury(to, amount)` | admin | Recover funds |
 | `execute_confidential_payout(operator, batch)` | operator | Pay up to 20 recipients atomically |
-| `create_sealed_batch(operator, total, slots)` | operator | Reserve a public total for up to 20 unnamed payees (commitment + one-time claim key each) |
-| `claim(slot_id, to, amount, salt, signature)` | nobody (claim-key signature) | Pay one slot; a sponsor submits and pays the fee |
+| `create_sealed_batch(operator, total, slots, blinding_sum)` | operator | Reserve a public total for up to 20 unnamed payees (commitment + one-time claim key each). Refused unless the hidden amounts sum to the total |
+| `claim(slot_id, to, amount, blinding, signature)` | nobody (claim-key signature) | Pay one slot; a sponsor submits and pays the fee |
 | `close_expired_batch(batch_id)` | admin | After 30 days, release unclaimed funds |
 | `update_auditor_key(new_pubkey)` | admin | Rotate the auditor key; records keep their key version |
-| `get_audit_records`, `get_policy`, `get_remaining_budget`, `get_config`, `get_record_count`, `get_reserved`, `get_sealed_batches`, `get_batch_slots`, `get_slot`, `get_claim_digest` | — | Reads |
+| `get_audit_records`, `get_policy`, `get_remaining_budget`, `get_config`, `get_record_count`, `get_reserved`, `get_sealed_batches`, `get_batch_slots`, `get_slot`, `get_claim_digest`, `commit_amount`, `verify_batch_sum` | — | Reads |
 
 `max_per_tx` limits the whole batch, so splitting a payment doesn't get around it. `daily_cap` is a true rolling 24-hour window. Errors: `6` OperatorRevoked, `7` ExceedsMaxPerTx, `8` ExceedsDailyCap, `9` RecipientNotAllowed, `13` InsufficientTreasury, `16` AlreadyClaimed, `17` InvalidClaim, `18` ClaimExceedsBatch, `20` BatchExpired. The full list with hints is at `/docs#errors`.
 
 ## Sealed batches and claim links
 
-- Per payee the employer's browser makes a 32-byte salt and a one-time ed25519 claim key. On-chain go `commitment = sha256("veilpay-claim-v1" ‖ amount i128 BE ‖ salt)`, the claim public key, and a receipt sealed to the auditor (payee, role, invoice, amount, salt).
-- The link is `/claim#v1.<slot>.<seed>.<amount>.<salt>`. Browsers never send the fragment to the server. It is a bearer credential.
-- `claim` checks the commitment and an ed25519 signature over `sha256("veilpay-claim-v1" ‖ contract ‖ slot ‖ to)`, so a relayer cannot redirect the payment. No `require_auth`, so the sponsor account submits it and pays the fee.
-- Solvency: the total moves into `Reserved`; payouts and withdrawals can only use `balance − reserved`, and a batch can never pay more than its total.
+- Per payee the employer's browser makes a random blinding factor and a one-time ed25519 claim key. On-chain go `commitment = amount·G + blinding·H` on BN254 G1, the claim public key, and a receipt sealed to the auditor (payee, role, invoice, amount, blinding).
+- The link is `/claim#v2.<slot>.<seed>.<amount>.<blinding>`. Browsers never send the fragment to the server. It is a bearer credential.
+- `claim` opens the commitment and checks an ed25519 signature over `sha256("veilpay-claim-v1" ‖ contract ‖ slot ‖ to)`, so a relayer cannot redirect the payment. No `require_auth`, so the sponsor account submits it and pays the fee.
+- Solvency: the total moves into `Reserved`; payouts and withdrawals can only use `balance − reserved`.
 - Passkey wallets: the WebAuthn PRF output is hashed into an ed25519 seed. The sponsor creates the account with sponsored reserves (0 XLM). The server co-signs only that exact 3-operation transaction.
-- Limits, stated plainly: the batch total and the treasury are public; at claim time the amount and destination are public and linkable to the batch. The allowlist does not apply to sealed batches. Hiding which slot was claimed needs a ZK nullifier scheme (next milestone).
+- Limits, stated plainly: the batch total and the treasury are public; at claim time that slot's amount and destination are public and linkable to the batch, though they say nothing about the other slots. The allowlist does not apply to sealed batches. Hiding which slot was claimed needs a ZK nullifier scheme (next milestone).
+
+## Proving a sealed batch adds up
+
+Hiding the per-person amounts creates a problem of its own: how does a recipient know the batch is actually funded for them? Without a check, an employer could seal slots promising 800 XLM into a batch reserving 500. Early claimants would be paid in full and the shortfall would surface only when a late claimant found the batch empty — and no recipient could tell in advance.
+
+Pedersen commitments are additively homomorphic, so the contract can check a batch without opening it:
+
+```
+Σ commitmentᵢ  ==  total·G + blinding_sum·H
+```
+
+`create_sealed_batch` takes `blinding_sum = Σ blindingᵢ` and refuses the batch with `22 BatchNotBalanced` unless that holds. Because `H` is derived from a hash rather than from `G`, nobody knows `logG(H)`, so the only way to satisfy the equation is for the hidden amounts to really sum to the declared total. `claim` opens the very same commitment, so the amounts proven to add up are exactly the ones that can be claimed.
+
+This costs about 46,500 CPU instructions for a full 20-slot batch, against a 100,000,000 limit — no proving system, no trusted setup, no circuit. And it is reproducible: `verify_batch_sum(batch_id)` re-runs it on-chain, and the Explorer re-runs it in your own browser from public data.
+
+`H` is `sha256("veilpay/pedersen/H/v1" ‖ 0u32be)` mapped to the curve by try-and-increment; `node scripts/derive-pedersen-h.mjs` reproduces the constant that `pedersen.rs` and the SDK both pin.
+
+**What this does not prove.** The check constrains the sum, not each part. A malicious employer could commit a slot to a field element outside the sensible range so the arithmetic still balances; that slot is then unclaimable rather than profitable, since the value is not representable as a payout and `remaining` still caps the batch. Closing it properly needs a per-slot range proof, which is the next piece of work.
 
 ## Receipt format v1
 
@@ -128,7 +149,7 @@ Everything here is **Testnet only**. Keys live in the Stellar CLI keystore and t
 
 We evaluated OpenZeppelin's `stellar-confidential` (v0.8.0) as the settlement layer. Its spender delegation (`set_spender` / `confidential_transfer_from` / `revoke_spender`) is exactly a hidden-amount agent allowance with instant revocation. It ships no client implementation, though. The one public TypeScript client targets earlier circuits (its verification keys differ from v0.8.0) and has no spender flows. Settling through it is the next milestone once a conformant client exists. Until then VeilPay is honest about it: receipts are private, and amounts become public when money moves.
 
-Next after that: a Groth16 (BN254) proof that a sealed batch's hidden amounts sum to its total and are each in range, and a nullifier-based claim so the chain cannot tell which slot was claimed. Soroban's BN254 host functions make the verifier cheap; the circuits need the circom/snarkjs toolchain.
+Next after that: a Groth16 (BN254) **range** proof so each hidden slot amount is provably in range, not just the sum (see "Proving a sealed batch adds up" above for the gap this closes), and a nullifier-based claim so the chain cannot tell which slot was claimed. Soroban's BN254 host functions make the verifier cheap — `references/soroban-examples/groth16_verifier` is 67 lines — and the circuit can be built with Arkworks in Rust, so no circom toolchain is needed.
 
 ## Submission
 

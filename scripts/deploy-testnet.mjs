@@ -17,17 +17,53 @@ function run(args) {
   if (r.error) throw r.error;
   return { ok: r.status === 0, out: r.stdout.trim(), log: r.stderr };
 }
-/** Retry only failures that happen before a transaction can have been sent. */
+/**
+ * Retry only failures that happen before a transaction can have been sent, so a
+ * flaky link never turns into a double payout.
+ *
+ * `Request timeout` is ambiguous on its own — the CLI prints it both when
+ * simulation times out and when it gives up waiting for a submitted
+ * transaction. It only counts as pre-send when the log shows the CLI never got
+ * as far as signing or submitting, and carries no transaction hash.
+ */
 function must(args) {
   for (let i = 0; ; i++) {
     const r = run(args);
     if (r.ok) return r;
     if (i) spawnSync("node", ["-e", "setTimeout(()=>{},10000)"]);
-    const preSend = /dns|resolve|connect error|client error \(Connect\)|error trying to connect|timed out/i.test(r.log);
-    if (!preSend || i >= 6) throw new Error(`stellar ${args.slice(0, 3).join(" ")} failed:\n${r.log}`);
+    // A WASM hash is also 64 hex characters, so strip it before looking for a
+    // transaction hash: otherwise every deploy looks as if it had been sent.
+    const log = r.log.replace(/wasm hash [0-9a-f]{64}/gi, "");
+    const sent = /signing|submitt?ing|sending/i.test(log) || Boolean(txHash(log));
+    // Transport-level failures: the link dropped, rather than the network
+    // rejecting anything. Safe to repeat only while nothing has been sent.
+    const transport =
+      /dns|resolve|connect error|client error|error trying to connect|timed out|request timeout|canceled|cancelled|connection (closed|reset)|broken pipe/i.test(
+        r.log,
+      );
+    if (!(transport && !sent) || i >= 6) throw new Error(`stellar ${args.slice(0, 3).join(" ")} failed:\n${r.log}`);
+    console.log(`  retrying ${args.slice(0, 3).join(" ")} (attempt ${i + 2})`);
   }
 }
 const txHash = (log) => (log.match(/\b[0-9a-f]{64}\b/g) ?? []).at(-1);
+
+/**
+ * `fetch` with retries. Node's undici gives up on a connection after 10s, and
+ * on a slow link the first handshake to Horizon can take longer than that, so
+ * a single attempt fails where a second succeeds. Read-only probes, so retrying
+ * is always safe.
+ */
+async function fetchRetry(url, attempts = 6) {
+  for (let i = 1; ; i++) {
+    try {
+      return await fetch(url);
+    } catch (e) {
+      if (i >= attempts) throw e;
+      console.log(`  retrying ${new URL(url).pathname} (${e.cause?.code ?? e.message})`);
+      await new Promise((r) => setTimeout(r, 1000 * i));
+    }
+  }
+}
 
 // --- accounts: keys live in the Stellar CLI keystore, never in the repo ---
 // "sponsor" pays fees for gasless claims; it never holds treasury funds.
@@ -41,7 +77,8 @@ for (const n of NAMES) {
     r = must(["keys", "address", id]);
   }
   addr[n] = r.out;
-  const exists = async () => (await fetch(`https://horizon-testnet.stellar.org/accounts/${r.out}`)).status === 200;
+  const exists = async () =>
+    (await fetchRetry(`https://horizon-testnet.stellar.org/accounts/${r.out}`)).status === 200;
   if (!(await exists())) {
     must(["keys", "fund", id, ...NET]);
     if (!(await exists())) throw new Error(`${id} still unfunded after Friendbot`);
@@ -203,3 +240,27 @@ writeFileSync(
     : `${envNow}VEILPAY_CONTRACT_ID=${contract}\n`,
 );
 console.log("set VEILPAY_CONTRACT_ID in .env");
+
+// The docs quote the contract id in prose, where it silently goes stale on a
+// redeploy and leaves readers pointing at a dead contract. Rewrite every
+// occurrence of any Testnet contract id to the one just deployed.
+const CONTRACT_ID = /\bC[A-Z2-7]{55}\b/g;
+const SYNC = [
+  ".env.example",
+  "README.md",
+  "apps/web/public/llms.txt",
+  "apps/web/public/skill.md",
+  // The SDK's built-in Testnet default, used when VEILPAY_CONTRACT_ID is unset.
+  "packages/sdk/src/config.ts",
+];
+for (const file of SYNC) {
+  const p = path(file);
+  if (!existsSync(p)) continue;
+  const before = readFileSync(p, "utf8");
+  // Leave the settlement token (the native XLM SAC) alone.
+  const after = before.replace(CONTRACT_ID, (id) => (id === token ? id : contract));
+  if (after !== before) {
+    writeFileSync(p, after);
+    console.log(`updated contract id in ${file}`);
+  }
+}
