@@ -2,21 +2,14 @@
 import { useState } from "react";
 import { fetchDemoKey, openAll, type Opened } from "@/lib/audit";
 import { short, when, xlmFromStroops } from "@/lib/format";
-import { AppStateProvider, useAppState } from "@/lib/state";
+import { useAppState } from "@/lib/state";
 import { ExtLink, Veil } from "../ui";
 
 type View = "public" | "auditor";
 
 /** Hero: the latest real Testnet payouts, seen by the public or by the auditor. */
-export function LiveLedger() {
-  return (
-    <AppStateProvider>
-      <Ledger />
-    </AppStateProvider>
-  );
-}
 
-function Ledger() {
+export function LiveLedger() {
   const { state, error } = useAppState();
   const [view, setView] = useState<View>("public");
   const [opened, setOpened] = useState<Opened[] | null>(null);

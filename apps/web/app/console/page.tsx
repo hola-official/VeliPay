@@ -4,13 +4,14 @@ import { useEffect, useState } from "react";
 import { Mark } from "@/components/brand";
 import { Auditor } from "@/components/console/Auditor";
 import { Explorer } from "@/components/console/Explorer";
+import { Waiting } from "@/components/console/Waiting";
 import { Overview } from "@/components/console/Overview";
 import { Milestones } from "@/components/console/Milestones";
 import { Payouts } from "@/components/console/Payouts";
 import { ExtLink, Freshness } from "@/components/ui";
 import { short } from "@/lib/format";
 import type { Wallet } from "@/lib/types";
-import { AppStateProvider, useAppState } from "@/lib/state";
+import { useAppState } from "@/lib/state";
 import { connectFreighter } from "@/lib/wallet";
 
 const SECTIONS = [
@@ -38,15 +39,8 @@ function Icon({ id }: { id: Section }) {
   );
 }
 
-export default function ConsolePage() {
-  return (
-    <AppStateProvider>
-      <Console />
-    </AppStateProvider>
-  );
-}
 
-function Console() {
+export default function ConsolePage() {
   const { state, error, refresh, loading, readAt } = useAppState();
   const [section, setSection] = useState<Section>("overview");
   const [wallet, setWallet] = useState<Wallet>({ mode: "demo" });
@@ -156,9 +150,7 @@ function Console() {
             </p>
           )}
           {!state ? (
-            <div className="rounded-[var(--radius-sheet)] border border-line bg-card px-5 py-16 text-center text-mute">
-              {error ? `Stellar Testnet did not answer: ${error}. Retrying every 15 seconds.` : "Reading the contract on Stellar Testnet…"}
-            </div>
+            <Waiting error={error} />
           ) : section === "overview" ? (
             <Overview state={state} wallet={wallet} refresh={refresh} go={go} />
           ) : section === "payouts" ? (

@@ -9,8 +9,26 @@ export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
 
-/** Everything the three tabs show. All of it is public on-chain data. */
-export async function GET() {
+/**
+ * How long a reader may be served a copy of this read.
+ *
+ * Every figure here is public on-chain state, identical for everybody, and
+ * costs about a dozen contract simulations to assemble -- six seconds on a
+ * poor link. Paying that per visitor, per page view, is what made the console
+ * sit on "Reading the contract" so often. Ten seconds of shared cache is
+ * shorter than Stellar's own ledger close, so nobody sees a figure that was
+ * not true a moment ago; stale-while-revalidate then hands the next reader the
+ * last copy at once and refreshes behind them, so the wait lands on nobody.
+ *
+ * Your own action skips all of it: the console asks for `?fresh=1` after a
+ * payout, because then you are not a reader, you are the person who just
+ * changed it and wants to see that it took.
+ */
+const SHARED_CACHE = "public, s-maxage=10, stale-while-revalidate=59";
+
+/** Everything the tabs show. All of it is public on-chain data. */
+export async function GET(req: Request) {
+  const fresh = new URL(req.url).searchParams.get("fresh") === "1";
   try {
     const op = operatorAddress();
     const [latest, config, treasury, records, policy, remaining, reserved, batches, milestones, fxVenues] = await Promise.all([
@@ -59,7 +77,7 @@ export async function GET() {
       records,
       contractors,
       demo: { wallet: Boolean(demoAdmin() && op), viewKey: Boolean(process.env.AUDITOR_VIEW_KEY), sponsor: Boolean(sponsor()) },
-    });
+    }, { headers: { "Cache-Control": fresh ? "no-store" : SHARED_CACHE } });
   } catch (e) {
     return errorResponse(e);
   }

@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { JetBrains_Mono, Schibsted_Grotesk } from "next/font/google";
 import { ChunkRecovery } from "@/components/chunk-recovery";
+import { AppStateProvider } from "@/lib/state";
 import "./globals.css";
 
 /**
@@ -52,7 +53,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
     <html lang="en" className={`${sans.variable} ${mono.variable}`}>
       <body className="min-h-screen font-sans antialiased">
         <ChunkRecovery />
-        {children}
+        <AppStateProvider>{children}</AppStateProvider>
       </body>
     </html>
   );
