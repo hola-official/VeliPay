@@ -26,8 +26,13 @@
   --color-fg: #13181f;
   --color-mute: #525d6b;
   --color-dim: #7c8795;
-  /* The stamp: what an authorised reader leaves behind. */
-  --color-stamp: #4c2fb8;
+  /* What an authorised reader leaves behind. Emerald, as asked for -- but
+     emerald-700 rather than the -500 that reads on black: on paper the bright
+     one fails contrast against #f8f9fb and a decrypted salary is the single
+     figure on this page that has to be unambiguous. */
+  --color-stamp: #047857;
+  /* The glow a figure gives off at the moment it unlocks. */
+  --color-stamp-glow: #10b981;
   /* Redaction. The same ink as the text, because that is what a redaction is:
      the text, obliterated. */
   --color-void: #13181f;
@@ -37,7 +42,7 @@
      nothing at all, so those boxes had no border for months.) */
   --color-warn: #9a5b00;
   /* Kept under their old names so every component inherits the new meaning. */
-  --color-ok: #4c2fb8;
+  --color-ok: #047857;
   --color-mask: #13181f;
   --color-bad: #b3261e;
   /* The faces come from next/font in app/layout.tsx, which self-hosts them. */
@@ -163,10 +168,26 @@ body {
   pointer-events: none;
 }
 .veil-open {
-  background: rgb(76 47 184 / 0.08);
-  box-shadow: inset 0 0 0 1px rgb(76 47 184 / 0.32);
+  background: rgb(4 120 87 / 0.07);
+  box-shadow: inset 0 0 0 1px rgb(4 120 87 / 0.3);
   transition: background 0.4s ease, box-shadow 0.4s ease;
 }
+
+/* The moment a figure locks: one pulse of light out of the glyphs, then gone.
+   It fires once per reveal rather than looping, so it reads as an event. */
+@keyframes unlock-glow {
+  0% { box-shadow: inset 0 0 0 1px rgb(4 120 87 / 0.3), 0 0 0 0 rgb(16 185 129 / 0.5); }
+  45% { box-shadow: inset 0 0 0 1px rgb(4 120 87 / 0.55), 0 0 14px 2px rgb(16 185 129 / 0.3); }
+  100% { box-shadow: inset 0 0 0 1px rgb(4 120 87 / 0.3), 0 0 0 0 rgb(16 185 129 / 0); }
+}
+.unlock-glow { animation: unlock-glow 720ms ease-out; }
+
+/* The ripple that closes a settlement, once the ledger has it. */
+@keyframes land-ripple {
+  from { transform: scale(0.4); opacity: 0.55; }
+  to { transform: scale(2.6); opacity: 0; }
+}
+.land-ripple { animation: land-ripple 620ms cubic-bezier(0.16, 1, 0.3, 1) both; }
 
 @keyframes settle {
   from { opacity: 0; transform: translateY(3px); }
@@ -189,6 +210,6 @@ body {
 .tick { animation: tick 0.6s ease-out; }
 
 @media (prefers-reduced-motion: reduce) {
-  .settle, .pulse-dot, .tick { animation: none; }
+  .settle, .pulse-dot, .tick, .unlock-glow, .land-ripple { animation: none; }
   .veil-open { transition: none; }
 }

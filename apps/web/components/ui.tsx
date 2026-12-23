@@ -1,5 +1,5 @@
 "use client";
-import { CipherReveal } from "./motion";
+import { CipherReveal, Odometer } from "./motion";
 import { useEffect, useRef, useState } from "react";
 
 export function Panel({
@@ -186,6 +186,10 @@ export function Veil({ commitment, plain, delay = 0, size = "md", label = true }
  * name quiet underneath. The name goes below because the number is the thing
  * you came to see.
  */
+/** Figures that are purely numeric, and so can be rolled rather than swapped. */
+const ROLLS = /^[0-9,]+(\.[0-9]+)?$/;
+
+/** A figure rolls when it is a bare number; text values are printed as-is. */
 export function Figure({
   value,
   unit,
@@ -203,7 +207,10 @@ export function Figure({
   return (
     <div className="min-w-0">
       <p className={`tnum truncate font-mono text-[1.75rem] leading-none tracking-[-0.02em] ${colour}`}>
-        {value}
+        {/* A treasury that just took a deposit should be seen to change, so a
+            plain figure rolls to its new value. Anything with other characters
+            in it -- a count, a date, a status -- is printed as it came. */}
+        {ROLLS.test(value) ? <Odometer value={Number(value.replace(/,/g, ""))} /> : value}
         {unit && <span className="ml-1 text-[0.95rem] text-dim">{unit}</span>}
       </p>
       <p className="mt-2 text-[13px] text-mute">{name}</p>

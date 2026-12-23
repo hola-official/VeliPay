@@ -1,6 +1,7 @@
 "use client";
 import { useState } from "react";
 import { encodeClaimLink, sealBatch, type ClaimSecret } from "@veilpay/sdk/claim";
+import { Voucher } from "./Voucher";
 import { fmtXlm, toStroops } from "@/lib/format";
 import type { AppState, Wallet } from "@/lib/types";
 import { runAction } from "@/lib/wallet";
@@ -97,17 +98,10 @@ export function SealedPayouts({ state, wallet, refresh }: { state: AppState; wal
           description="Send each person their own link, privately. Anyone holding a link can claim it, and these links are not stored anywhere. Copy them now."
           right={<Button variant="ghost" onClick={download}>Download CSV</Button>}
         >
-          <ul className="divide-y divide-line">
+          <ul className="grid gap-3 sm:grid-cols-2">
             {links.map((l, i) => (
-              <li key={i} className="flex flex-col gap-2 py-3 first:pt-0 last:pb-0 sm:flex-row sm:items-center sm:justify-between">
-                <div className="min-w-0">
-                  <p className="text-sm font-medium text-fg">{l.payee} <span className="tnum ml-2 font-mono text-mute">{fmtXlm(l.amountXlm)} XLM</span></p>
-                  <p className="truncate font-mono text-xs text-dim">{l.url}</p>
-                </div>
-                <div className="flex shrink-0 gap-2">
-                  <Button variant="ghost" onClick={() => copy(i, l.url)}>{copied === i ? "Copied" : "Copy link"}</Button>
-                  <a href={l.url} target="_blank" rel="noreferrer" className="inline-flex h-9 items-center rounded-lg border border-line px-3 text-sm font-medium text-fg hover:border-mute">Open</a>
-                </div>
+              <li key={i}>
+                <Voucher payee={l.payee} amountXlm={l.amountXlm} url={l.url} copied={copied === i} onCopy={() => copy(i, l.url)} />
               </li>
             ))}
           </ul>

@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { fmtXlm, short, when } from "@/lib/format";
 import type { AppState, Wallet } from "@/lib/types";
 import { useAction } from "@/lib/useAction";
-import { QuotaBar, StaggerRow, StaggerRows } from "../motion";
+import { Odometer, QuotaBar, StaggerRow, StaggerRows } from "../motion";
 import { Button, ExtLink, Field, Figure, inputCls, NoticeBar, Panel, StatusPill, Veil } from "../ui";
 
 /** A cell in the summary band. The band is one sheet, divided by rules. */
@@ -50,6 +50,7 @@ export function Overview({ state, wallet, refresh, go }: { state: AppState; wall
               <QuotaBar
                 used={Number(policy.dailyCapXlm) - Number(operator.remainingXlm)}
                 total={Number(policy.dailyCapXlm)}
+                threshold={Number(policy.maxPerTxXlm)}
               />
             </div>
           )}
@@ -175,7 +176,7 @@ export function Overview({ state, wallet, refresh, go }: { state: AppState; wall
           <StaggerRows>
           <ul className="rows -my-3">
             {state.records.slice(0, 6).map((r, i) => (
-              <StaggerRow key={r.id} className="flex flex-wrap items-center gap-x-5 gap-y-2 py-3">
+              <StaggerRow key={r.id} className="-mx-2 flex flex-wrap items-center gap-x-5 gap-y-2 rounded-[var(--radius-control)] px-2 py-3 ring-1 ring-transparent transition-[background-color,box-shadow] duration-150 hover:bg-raised hover:ring-hair">
                 <span className="tnum w-8 shrink-0 font-mono text-xs text-dim">{String(r.id).padStart(3, "0")}</span>
                 <span className="min-w-0 flex-1">
                   <span className="block truncate font-mono text-[13px] text-fg">

@@ -68,7 +68,9 @@ export function CipherReveal({
 
   return (
     <span
-      className={`tnum font-mono transition-colors duration-200 ${locked ? "text-ok" : "text-dim"} ${className}`}
+      className={`tnum font-mono transition-colors duration-200 ${locked ? "text-ok" : "text-dim"} ${
+        locked && !still ? "unlock-glow rounded-[3px]" : ""
+      } ${className}`}
       aria-label={value}
     >
       <span aria-hidden>{shown}</span>
@@ -102,12 +104,15 @@ export function QuotaBar({
   total,
   pending = 0,
   over = false,
+  threshold,
   label,
 }: {
   used: number;
   total: number;
   pending?: number;
   over?: boolean;
+  /** The per-payout ceiling, in the same unit as `total`. */
+  threshold?: number;
   label?: string;
 }) {
   const still = useReducedMotion();
@@ -159,6 +164,14 @@ export function QuotaBar({
           className={`absolute inset-y-0 rounded-full ${over ? "bg-bad/50" : "bg-ok/55"}`}
           style={{ left: w, width: pw }}
         />
+        {/* The per-payout ceiling, marked inside the daily one. */}
+        {threshold !== undefined && total > 0 && (
+          <span
+            aria-hidden
+            className={`absolute inset-y-0 w-[2px] bg-warn ${still ? "" : "pulse-dot"}`}
+            style={{ left: `${Math.min(100, (threshold / total) * 100)}%` }}
+          />
+        )}
       </div>
     </motion.div>
   );
@@ -201,6 +214,10 @@ export function SettlementBeam({ stage }: { stage: 0 | 1 | 2 | 3 }) {
             strokeWidth="1.5"
           />
         ))}
+        {/* It landed: one ripple out of the final stop. */}
+        {stage === 3 && !still && (
+          <circle cx={306} cy={14} r={5} fill="var(--color-stamp-glow)" className="land-ripple" style={{ transformOrigin: "306px 14px" }} />
+        )}
         {/* The pulse sits on the stage in flight, and is simply absent once
             everything has landed. */}
         {!still && stage < 3 && (

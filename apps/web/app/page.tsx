@@ -2,6 +2,7 @@ import Link from "next/link";
 import { TESTNET } from "@veilpay/sdk/config";
 import { Mark, Wordmark } from "@/components/brand";
 import { Release } from "@/components/landing/Release";
+import { Stack } from "@/components/landing/Stack";
 import { LiveLedger } from "@/components/landing/LiveLedger";
 
 const contractId = process.env.VEILPAY_CONTRACT_ID || TESTNET.contractId;
@@ -53,8 +54,7 @@ export default function Landing() {
       <header className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-5 sm:px-6">
         <Wordmark />
         <nav className="flex items-center gap-1 text-sm text-mute sm:gap-2">
-          <a href="#how" className="hidden rounded-md px-3 py-2 hover:text-fg sm:block">How it works</a>
-          <a href="#agents" className="hidden rounded-md px-3 py-2 hover:text-fg sm:block">For agents</a>
+          <a href="#stack" className="hidden rounded-md px-3 py-2 hover:text-fg sm:block">How it works</a>
           <a href="#privacy" className="hidden rounded-md px-3 py-2 hover:text-fg md:block">What&apos;s private</a>
           <Link href="/docs" className="rounded-md px-3 py-2 hover:text-fg">Docs</Link>
           <Link href="/console" className="ml-1 inline-flex h-9 items-center rounded-lg bg-fg px-3.5 font-semibold text-bg hover:bg-white">
@@ -101,73 +101,18 @@ export default function Landing() {
           </div>
         </section>
 
-        <section id="how" className="border-t border-line bg-raised/60">
-          <div className="mx-auto max-w-6xl px-4 py-20 sm:px-6">
-            <h2 className="max-w-2xl text-3xl font-semibold tracking-[-0.025em] text-fg sm:text-[2.4rem] sm:leading-[1.1]">
-              One transaction, four things happen.
-            </h2>
-            <ol className="mt-12 grid gap-px overflow-hidden rounded-[var(--radius-sheet)] border border-line bg-line sm:grid-cols-2 lg:grid-cols-4">
-              {steps.map((s, i) => (
-                <li key={s.title} className="bg-bg p-6">
-                  <span className="font-mono text-sm text-dim">{i + 1}</span>
-                  <h3 className="mt-6 text-lg font-semibold text-fg">{s.title}</h3>
-                  <p className="mt-2 text-[15px] leading-relaxed text-mute">{s.body}</p>
-                </li>
-              ))}
-            </ol>
-          </div>
-        </section>
-
-        <section id="agents" className="mx-auto grid max-w-6xl gap-12 px-4 py-20 sm:px-6 lg:grid-cols-2 lg:gap-16">
-          <div className="max-w-lg">
-            <h2 className="text-3xl font-semibold tracking-[-0.025em] text-fg sm:text-[2.4rem] sm:leading-[1.1]">
-              Give an agent a budget, not your treasury key.
-            </h2>
-            <p className="mt-5 text-[17px] leading-relaxed text-mute">
-              The VeilPay MCP server lets Claude, or any MCP client, pay contractors from a shared treasury. The agent
-              signs as an operator whose limits live in the contract, so a confused or compromised agent hits the same
-              wall a script would.
-            </p>
-            <dl className="mt-8 divide-y divide-line border-y border-line">
-              {[
-                ["check_budget", "What's left in the rolling 24 hours, the per-payout limit and the allowlist."],
-                ["pay_contractor", "Pays and seals the receipt, or returns the contract's reason for refusing."],
-                ["list_audit_receipts", "Opens receipts with the auditor key, for reconciliation."],
-              ].map(([k, v]) => (
-                <div key={k} className="grid gap-1 py-4 sm:grid-cols-[11rem_1fr] sm:gap-4">
-                  <dt className="font-mono text-sm text-fg">{k}</dt>
-                  <dd className="text-[15px] text-mute">{v}</dd>
-                </div>
-              ))}
-            </dl>
-          </div>
-          <div className="flex min-w-0 flex-col gap-4">
-            <figure className="overflow-hidden rounded-[var(--radius-sheet)] border border-line bg-card">
-              <figcaption className="border-b border-line px-4 py-2.5 text-[13px] text-mute">claude_desktop_config.json</figcaption>
-              <pre className="overflow-x-auto p-4 font-mono text-[13px] leading-relaxed text-fg">{mcpConfig}</pre>
-            </figure>
-            <figure className="overflow-hidden rounded-[var(--radius-sheet)] border border-line bg-card">
-              <figcaption className="border-b border-line px-4 py-2.5 text-[13px] text-mute">Example run of npm run demo:agent</figcaption>
-              <pre className="overflow-x-auto p-4 font-mono text-[13px] leading-relaxed text-mute">
-                <span className="text-fg">budget</span>{"   20.00 XLM left today, 50.00 per payout\n"}
-                <span className="text-fg">pay</span>{"      5 XLM to contractor-1  "}<span className="text-ok">paid</span>{"\n"}
-                <span className="text-fg">pay</span>{"      51 XLM to contractor-2  "}<span className="text-bad">refused by contract</span>{"\n"}
-                {"         ExceedsMaxPerTx (#7): over the 50 XLM per-payout limit"}
-              </pre>
-            </figure>
-          </div>
-        </section>
+        <Stack />
 
         <section id="privacy" className="border-t border-line bg-raised/60">
           <div className="mx-auto max-w-6xl px-4 py-20 sm:px-6">
             <div className="grid gap-10 lg:grid-cols-[1fr_1.4fr] lg:gap-16">
               <div className="max-w-md">
                 <h2 className="text-3xl font-semibold tracking-[-0.025em] text-fg sm:text-[2.4rem] sm:leading-[1.1]">
-                  What stays private, and what doesn&apos;t yet.
+                  What stays private, and what does not.
                 </h2>
                 <p className="mt-5 text-[17px] leading-relaxed text-mute">
-                  Payroll tools that overclaim privacy get people hurt. Here is exactly what a stranger reading Stellar can
-                  and cannot learn from a VeilPay payout today.
+                  Payroll tools that overclaim privacy get people hurt. This is exactly what a stranger reading Stellar
+                  can and cannot learn from a VeilPay payout today, including the parts that are not finished.
                 </p>
               </div>
               <dl className="divide-y divide-line overflow-hidden rounded-[var(--radius-sheet)] border border-line bg-bg text-[15px]" aria-label="What the public can see for each payout">
