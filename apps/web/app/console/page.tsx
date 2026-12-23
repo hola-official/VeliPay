@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { Mark } from "@/components/brand";
+import { Admin } from "@/components/console/Admin";
 import { Auditor } from "@/components/console/Auditor";
 import { Explorer } from "@/components/console/Explorer";
 import { TabIndicator } from "@/components/motion";
@@ -21,6 +22,7 @@ const SECTIONS = [
   { id: "milestones", label: "Milestones", short: "Milestones", title: "Pay on proof", lead: "Commit money to a deliverable; the contract releases it when the proof arrives." },
   { id: "explorer", label: "Public explorer", short: "Explorer", title: "Public explorer", lead: "Every payout, as anyone reading Stellar sees it." },
   { id: "auditor", label: "Auditor", short: "Auditor", title: "Auditor", lead: "Open the sealed receipts and export the books." },
+  { id: "admin", label: "Admin", short: "Admin", title: "Admin", lead: "Recover the treasury, rotate the auditor key, choose the currencies, reclaim what expired." },
 ] as const;
 type Section = (typeof SECTIONS)[number]["id"];
 const LEGACY: Record<string, Section> = { employer: "overview" };
@@ -32,6 +34,7 @@ function Icon({ id }: { id: Section }) {
     milestones: "M4 17V4m0 0 9 2.5L4 9m2 8h12M8.5 13.5 11 16l4.5-5",
     explorer: "M3 5h14M3 10h14M3 15h9",
     auditor: "M10 3 4 5.5v4.2c0 3.4 2.5 6.3 6 7.3 3.5-1 6-3.9 6-7.3V5.5zM7.5 10l1.8 1.8L13 8",
+    admin: "M10 2.5 3.5 6v8L10 17.5 16.5 14V6zM10 7.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z",
   }[id];
   return (
     <svg viewBox="0 0 20 20" className="size-4 shrink-0" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
@@ -159,6 +162,8 @@ export default function ConsolePage() {
             <Milestones state={state} wallet={wallet} refresh={refresh} />
           ) : section === "explorer" ? (
             <Explorer state={state} />
+          ) : section === "admin" ? (
+            <Admin state={state} wallet={wallet} refresh={refresh} />
           ) : (
             <Auditor state={state} />
           )}

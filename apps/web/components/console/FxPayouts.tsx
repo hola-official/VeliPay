@@ -3,16 +3,24 @@ import { useCallback, useEffect, useState } from "react";
 import { fmtXlm, toStroops } from "@/lib/format";
 import type { AppState, Wallet } from "@/lib/types";
 import { runAction } from "@/lib/wallet";
+import { LOCAL_CURRENCIES } from "@veilpay/sdk/config";
 import { Button, Field, inputCls, NoticeBar, Panel, type Notice } from "../ui";
 
-/** Testnet tokens Soroswap lists, so a venue address reads as a currency. */
-const NAMES: Record<string, string> = {
-  CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC: "XLM",
-  CB3TLW74NBIOT3BUWOZ3TUM6RFDF6A4GVIRUQRQZABG5KPOUL4JJOV2F: "USDC",
-  CDDIA6HYANLPMDKBVQRIIXY3NA6S3TMHZFJUNPMBEJGZ5JSHN3E2TAUI: "XRP",
-  CCZGLAUBDKJSQK72QOZHVU7CUWKW45OZWYWCLL27AEK74U2OIBK6LXF2: "XTAR",
+/**
+ * Currencies we know by name, so a venue reads as money rather than as a
+ * contract address. The local ones come from the SDK, which is also what the
+ * CLI and the demo scripts use, so a currency added there appears here without
+ * a second list to forget to update.
+ */
+const NAMES: Record<string, { code: string; label: string; symbol?: string }> = {
+  CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC: { code: "XLM", label: "Stellar lumens" },
+  CDDIA6HYANLPMDKBVQRIIXY3NA6S3TMHZFJUNPMBEJGZ5JSHN3E2TAUI: { code: "XRP", label: "Ripple" },
+  CCZGLAUBDKJSQK72QOZHVU7CUWKW45OZWYWCLL27AEK74U2OIBK6LXF2: { code: "XTAR", label: "Test token" },
+  ...Object.fromEntries(LOCAL_CURRENCIES.map((c) => [c.token, { code: c.code, label: c.label, symbol: c.symbol }])),
 };
-const name = (c: string) => NAMES[c] ?? `${c.slice(0, 4)}…${c.slice(-4)}`;
+const known = (c: string) => NAMES[c];
+const name = (c: string) => NAMES[c]?.code ?? `${c.slice(0, 4)}…${c.slice(-4)}`;
+const symbolOf = (c: string) => NAMES[c]?.symbol ?? "";
 
 /** 1% over the quote, so a pool that moves mid-flight does not fail the payout. */
 const SLIPPAGE_BPS = 100n;
@@ -131,25 +139,71 @@ export function FxPayouts({ state, wallet, refresh }: { state: AppState; wallet:
         ) : (
           <>
             <div className="grid gap-4 sm:grid-cols-2">
-              <Field label="Pay in" hint="Bought at an allowlisted venue.">
-                <select className={inputCls} value={venueIdx} onChange={(e) => setVenueIdx(Number(e.target.value))}>
-                  {fxVenues.map((v, i) => (
-                    <option key={`${v.router}-${v.token_out}`} value={i}>
-                      {name(v.token_out)} · {v.router.slice(0, 6)}…
-                    </option>
-                  ))}
-                </select>
-              </Field>
+              <div className="sm:col-span-2">
+                <Field label="Pay in" hint="Each currency is a venue an admin allowlisted: a router, and the one token it may buy there.">
+                  <div className="flex flex-wrap gap-2">
+                    {fxVenues.map((v, i) => {
+                      const k = known(v.token_out);
+                      return (
+                        <button
+                          key={`${v.router}-${v.token_out}`}
+                          type="button"
+                          onClick={() => setVenueIdx(i)}
+                          aria-pressed={venueIdx === i}
+                          className={`rounded-[var(--radius-control)] border px-3 py-2 text-left transition-colors ${
+                            venueIdx === i ? "border-fg bg-card" : "border-line hover:border-mute"
+                          }`}
+                        >
+                          <span className="flex items-baseline gap-1.5">
+                            {k?.symbol && <span className="font-mono text-[15px] text-fg">{k.symbol}</span>}
+                            <span className="text-sm font-semibold text-fg">{name(v.token_out)}</span>
+                          </span>
+                          <span className="mt-0.5 block text-xs text-dim">{k?.label ?? "Unnamed token"}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </Field>
+              </div>
               <Field label="Recipient">
                 <input className={inputCls} value={recipient} onChange={(e) => setRecipient(e.target.value)} placeholder="contractor-1 or G…" />
               </Field>
-              <Field label={`Amount owed (${venue ? name(venue.token_out) : "—"})`} hint="What the contractor receives, exactly.">
-                <input className={inputCls} value={amount} onChange={(e) => setAmount(e.target.value)} inputMode="decimal" placeholder="1" />
+              <Field
+                label={`Amount owed${venue ? ` in ${name(venue.token_out)}` : ""}`}
+                hint="What the contractor receives, exactly. The swap is quoted backwards from this."
+              >
+                <div className="relative">
+                  {venue && symbolOf(venue.token_out) && (
+                    <span className="pointer-events-none absolute inset-y-0 left-3 flex items-center font-mono text-[15px] text-dim">
+                      {symbolOf(venue.token_out)}
+                    </span>
+                  )}
+                  <input
+                    className={`${inputCls} ${venue && symbolOf(venue.token_out) ? "pl-7" : ""}`}
+                    value={amount}
+                    onChange={(e) => setAmount(e.target.value)}
+                    inputMode="decimal"
+                    placeholder="5000"
+                  />
+                </div>
               </Field>
               <Field label="Role" hint="Sealed in the receipt, for the auditor only.">
                 <input className={inputCls} value={role} onChange={(e) => setRole(e.target.value)} />
               </Field>
             </div>
+
+            {venue && LOCAL_CURRENCIES.some((c) => c.token === venue.token_out) && (
+
+              <p className="mt-4 rounded-[var(--radius-control)] border border-warn/40 bg-warn/10 px-3 py-2.5 text-sm text-fg">
+
+                {name(venue.token_out)} is a Stellar asset, so the recipient needs a trustline for it before they can be paid.
+
+                Without one the swap succeeds and the transfer fails. The demo contractors already have theirs.
+
+              </p>
+
+            )}
+
 
             <div className="mt-5 rounded-lg border border-line bg-raised px-4 py-3 text-sm">
               {quoting ? (
