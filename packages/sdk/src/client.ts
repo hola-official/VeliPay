@@ -4,7 +4,8 @@ export { ERROR_CODES, ERROR_HINTS, type ErrorName };
 import { TESTNET, type NetworkConfig } from "./config.js";
 import { openReceipt, sealReceipt, type OpenedReceipt, type Receipt } from "./receipt.js";
 import { sealBatch, signClaim, type ClaimSecret, type SealedPayee, type SealedSlotData } from "./claim.js";
-import { artifactId, signAttestation, type ProofKind } from "./milestone.js";
+import { artifactId, proofKindCode, proofKindName, signAttestation, type ProofKind } from "./milestone.js";
+import { signMlDsaAttestation, verifyMlDsaAttestation } from "./mldsa.js";
 
 /** Contract error codes, mirroring contracts/veilpay/src/errors.rs. */
 
@@ -93,6 +94,7 @@ export type WriteMethod =
   | "create_milestone"
   | "settle_with_preimage"
   | "settle_with_attestation"
+  | "settle_with_ml_dsa_attestation"
   | "close_expired_milestone"
   | "set_fx_venue"
   | "remove_fx_venue"
@@ -184,7 +186,7 @@ const toMilestone = (m: any): Milestone => ({
   amount: BigInt(m.amount),
   // ProofKind has explicit discriminants, so Soroban carries it as a plain
   // u32 rather than a tagged union: Attestation = 0, Preimage = 1.
-  kind: Number(m.kind) === 1 ? "preimage" : "attestation",
+  kind: proofKindName(Number(m.kind)),
   expect: hex(m.expect),
   commitment: hex(m.commitment),
   ciphertext: hex(m.ciphertext),
@@ -526,7 +528,7 @@ export class VeilPayClient {
       operator: signer.publicKey,
       recipient: m.recipient,
       amount: m.amount,
-      kind: m.kind === "preimage" ? 1 : 0,
+      kind: proofKindCode(m.kind),
       expect: buf(m.expect),
       commitment: buf(sealed.commitment),
       ciphertext: buf(sealed.ciphertext),
@@ -559,6 +561,69 @@ export class VeilPayClient {
     const id = artifactId(artifact);
     const digest = await this.getAttestationDigest(milestoneId, id);
     return this.settleWithAttestation(submitter, milestoneId, id, signAttestation(attestorSecret, digest));
+  }
+
+  /**
+   * Release a post-quantum milestone with the attestor's ML-DSA-65 signature.
+   *
+   * The public key travels with the signature because the milestone stores only
+   * its hash -- 1952 bytes does not fit in 32. Together they make this the
+   * largest call VeilPay has: budget for it in the fee.
+   */
+  async settleWithMlDsaAttestation(
+    submitter: Signer,
+    milestoneId: number,
+    artifactId: string,
+    publicKey: string,
+    signature: string,
+  ): Promise<TxResult<number>> {
+    const r = await this.write<number>(submitter, "settle_with_ml_dsa_attestation", {
+      milestone_id: milestoneId,
+      artifact: buf(artifactId),
+      public_key: buf(publicKey),
+      signature: buf(signature),
+    });
+    return { ...r, result: Number(r.result) };
+  }
+
+  /** Sign the artifact as a post-quantum attestor and settle in one step. */
+  async attestAndSettleMlDsa(
+    submitter: Signer,
+    milestoneId: number,
+    artifact: string | Uint8Array,
+    attestor: { secretKey: string; publicKey: string },
+  ) {
+    const id = artifactId(artifact);
+    const digest = await this.getAttestationDigest(milestoneId, id);
+    const signature = signMlDsaAttestation(attestor.secretKey, digest);
+    // Catch a bad signature here rather than paying a fee to be refused.
+    if (!verifyMlDsaAttestation(attestor.publicKey, digest, signature)) {
+      throw new Error("the ML-DSA signature does not verify against its own public key");
+    }
+    return this.settleWithMlDsaAttestation(submitter, milestoneId, id, attestor.publicKey, signature);
+  }
+
+  /**
+   * The signer a deployed post-quantum account is enrolled to.
+   *
+   * The account is a separate contract -- it has its own address and holds its
+   * own assets -- so this reads it rather than VeilPay. Useful to confirm, from
+   * outside, that an account you are about to make an operator is enrolled to
+   * the key you think it is.
+   */
+  async pqAccountSigner(accountId: string): Promise<string> {
+    const tx = await (await this.client(undefined, accountId)).signer_hash();
+    // The contract returns Result<BytesN<32>, Error>, so the value is wrapped.
+    const result = tx.result as { unwrap?: () => unknown };
+    return hex(typeof result.unwrap === "function" ? result.unwrap() : result);
+  }
+
+  /**
+   * The key hash the contract will check, read from the contract itself, so a
+   * caller commits to exactly what it verifies.
+   */
+  async mlDsaKeyHash(publicKey: string): Promise<string> {
+    return hex(await this.read("ml_dsa_key_hash", { public_key: buf(publicKey) }));
   }
 
   /** Admin: return an expired, unsettled milestone's funds to the treasury. */

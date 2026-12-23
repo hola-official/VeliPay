@@ -11,5 +11,5 @@
 - [Docs](/docs): spend policies, receipt format, sealed batches, the commitment-sum solvency proof, gasless passkey claims, pay-on-proof milestones, cross-currency payouts, contract API and error codes.
 
 ## Contract
-- Testnet ID: CCQYWKYBJDSMNWIH6NMGEAY2FCTQXSWEHISE4URMTVHKO2A2LO7DHE2V
+- Testnet ID: CDNHULRVJKX23XVVKXEKSQKQBSCHHJMEHCG7H46J7ZQWTQ7RIIQU56LG
 - Methods: initialize, set_spend_policy, revoke_operator, deposit_treasury, withdraw_treasury, execute_confidential_payout, create_sealed_batch, claim, close_expired_batch, update_auditor_key, get_audit_records, get_record_count, get_policy, get_config, get_remaining_budget, get_reserved, get_batch_count, get_sealed_batches, get_sealed_batch, get_batch_slots, get_slot, get_claim_digest, commit_amount, verify_batch_sum, create_milestone, settle_with_attestation, settle_with_preimage, close_expired_milestone, get_milestone, get_milestones, get_milestone_count, get_attestation_digest, set_fx_venue, remove_fx_venue, execute_fx_payout, get_fx_venues, quote_fx_payout

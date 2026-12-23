@@ -6,7 +6,17 @@ import type { AppState, Milestone, Wallet } from "@/lib/types";
 import { runAction } from "@/lib/wallet";
 import { Button, Field, inputCls, NoticeBar, Panel, StatusPill, TxLink, type Notice } from "../ui";
 
-type Kind = "attestation" | "preimage";
+type Kind = "attestation" | "preimage" | "ml-dsa-attestation";
+
+/** Whether this kind releases money on a signature rather than a secret. */
+const isSigned = (k: Kind | Milestone["kind"]) => k === "attestation" || k === "ml-dsa-attestation";
+
+/**
+ * ML-DSA is loaded only when somebody actually uses it. A 1952-byte key and a
+ * 3309-byte signature need a lattice implementation, which is far too much to
+ * put in the bundle of everyone who only ever reads the ledger.
+ */
+const mldsa = () => import("@veilpay/sdk/mldsa");
 
 const ZERO = "0".repeat(64);
 const day = (t: number) => new Date(t * 1000).toLocaleDateString(undefined, { month: "short", day: "numeric" });
@@ -51,7 +61,7 @@ export function Milestones({ state: app, wallet, refresh }: { state: AppState; w
     recipient.trim() !== "" &&
     amount > 0 &&
     deliverable.trim() !== "" &&
-    (kind === "attestation" ? Boolean(attestor) : artifact.trim() !== "");
+    (isSigned(kind) ? Boolean(attestor) : artifact.trim() !== "");
 
   async function create() {
     setBusy(true);
@@ -59,7 +69,12 @@ export function Milestones({ state: app, wallet, refresh }: { state: AppState; w
     try {
       // What the contract will check the proof against: an attestor's public
       // key, or the hash of the artifact. Either way the amount is reserved now.
-      const expect = kind === "attestation" ? attestor!.publicKey : preimageExpect(artifact.trim()).expect;
+      const expect =
+        kind === "attestation"
+          ? attestor!.publicKey
+          : kind === "ml-dsa-attestation"
+            ? (await mldsa()).mlDsaKeyHash(attestor!.publicKey)
+            : preimageExpect(artifact.trim()).expect;
       const { hash } = await runAction(wallet, {
         action: "milestone",
         recipient: recipient.trim(),
@@ -88,6 +103,23 @@ export function Milestones({ state: app, wallet, refresh }: { state: AppState; w
       const body =
         m.kind === "preimage"
           ? { action: "settle-preimage", milestoneId: m.id, artifact: preimageExpect(proof.trim()).artifact }
+          : m.kind === "ml-dsa-attestation"
+          ? await (async () => {
+              // Signed here, in this browser, with a post-quantum key that
+              // never leaves the tab -- same as the ed25519 path below.
+              const { signMlDsaAttestation, mlDsaKeyHash } = await mldsa();
+              const id = artifactId(proof.trim());
+              const digest = await (await fetch(`/api/digest?milestone=${m.id}&artifact=${id}`, { cache: "no-store" })).json();
+              if (digest.error) throw new Error(digest.message ?? digest.error);
+              const key = attestorKeyPairFor(m, attestor, mlDsaKeyHash);
+              return {
+                action: "settle-ml-dsa",
+                milestoneId: m.id,
+                artifact: id,
+                publicKey: key.publicKey,
+                signature: signMlDsaAttestation(key.secretKey, digest.digest),
+              };
+            })()
           : await (async () => {
               // The attestor signs here, in this browser. Its key never goes to a server.
               const id = artifactId(proof.trim());
@@ -125,6 +157,7 @@ export function Milestones({ state: app, wallet, refresh }: { state: AppState; w
             [
               ["attestation", "Signed attestation"],
               ["preimage", "Secret artifact"],
+              ["ml-dsa-attestation", "Post-quantum"],
             ] as const
           ).map(([k, label]) => (
             <button
@@ -143,6 +176,12 @@ export function Milestones({ state: app, wallet, refresh }: { state: AppState; w
             <>
               An attestor you name signs the finished artifact — a CI bot signing a merged commit, an endpoint signing a receipt. The contract checks that
               signature, so the payment stands on someone&apos;s word that the work landed.
+            </>
+          ) : kind === "ml-dsa-attestation" ? (
+            <>
+              The same as a signed attestation, but the attestor signs with ML-DSA-65 — the lattice scheme NIST standardised in FIPS 204 — which the contract
+              verifies on-chain under Protocol 30. For a key that has to vouch for work for years, and outlive a quantum attacker. The transaction itself is
+              still signed with ed25519, as every Stellar transaction is.
             </>
           ) : (
             <>
@@ -167,13 +206,29 @@ export function Milestones({ state: app, wallet, refresh }: { state: AppState; w
               <input className={inputCls} value={artifact} onChange={(e) => setArtifact(e.target.value)} placeholder="pr-1234-merged" />
             </Field>
           ) : (
-            <Field label="Attestor" hint="Generated here. The secret key stays in this tab.">
+            <Field
+              label="Attestor"
+              hint={
+                kind === "ml-dsa-attestation"
+                  ? "Generated here, 1952 bytes. The secret key stays in this tab."
+                  : "Generated here. The secret key stays in this tab."
+              }
+            >
               {attestor ? (
                 <p className="truncate rounded-lg border border-line bg-raised px-3 py-2 font-mono text-xs text-mute" title={attestor.publicKey}>
                   {attestor.publicKey.slice(0, 24)}…
                 </p>
               ) : (
-                <Button variant="ghost" onClick={() => setAttestor(generateAttestorKey())}>
+                <Button
+                  variant="ghost"
+                  onClick={async () =>
+                    setAttestor(
+                      kind === "ml-dsa-attestation"
+                        ? (await mldsa()).generateMlDsaAttestorKey()
+                        : generateAttestorKey(),
+                    )
+                  }
+                >
                   Generate an attestor key
                 </Button>
               )}
@@ -213,7 +268,12 @@ export function Milestones({ state: app, wallet, refresh }: { state: AppState; w
                         <span className="text-mute">to {m.recipient.slice(0, 6)}…</span>
                       </p>
                       <p className="mt-1 text-xs text-dim">
-                        {m.kind === "attestation" ? "Signed attestation" : "Secret artifact"} · committed {day(m.timestamp)} · window to {day(m.expires_at)}
+                        {m.kind === "attestation"
+                          ? "Signed attestation"
+                          : m.kind === "ml-dsa-attestation"
+                            ? "Post-quantum attestation"
+                            : "Secret artifact"}{" "}
+                        · committed {day(m.timestamp)} · window to {day(m.expires_at)}
                       </p>
                     </div>
                     <div className="flex items-center gap-2">
@@ -271,5 +331,20 @@ function attestorKeyFor(m: Milestone, attestor: { secretKey: string; publicKey: 
   if (attestor && attestor.publicKey === m.expect) return attestor.secretKey;
   throw new Error(
     "This milestone's attestor key was generated in another tab or session, so nothing here can sign for it. Create a milestone in this tab to try the flow end to end.",
+  );
+}
+
+/**
+ * The same lookup for a post-quantum milestone, which commits to the hash of
+ * the attestor key rather than the key, so the comparison has to hash first.
+ */
+function attestorKeyPairFor(
+  m: Milestone,
+  attestor: { secretKey: string; publicKey: string } | null,
+  keyHash: (publicKey: string) => string,
+): { secretKey: string; publicKey: string } {
+  if (attestor && keyHash(attestor.publicKey) === m.expect) return attestor;
+  throw new Error(
+    "This milestone names a post-quantum attestor whose key was generated in another tab or session, so nothing here can sign for it. Create one in this tab to try the flow end to end.",
   );
 }

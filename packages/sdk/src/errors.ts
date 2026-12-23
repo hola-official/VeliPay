@@ -40,6 +40,7 @@ export const ERROR_CODES = {
   32: "InvalidFxPath",
   33: "FxQuoteTooExpensive",
   34: "FxOutputShortfall",
+  35: "MlDsaKeyMismatch",
 } as const;
 
 /**
@@ -80,6 +81,7 @@ export const ERROR_HINTS: Record<ErrorName, { hint: string; retryable: boolean }
   FxVenueNotAllowed: { hint: "The admin has not allowed this router to buy this token. Call get_fx_venues to see what is allowed.", retryable: false },
   InvalidFxPath: { hint: "A swap route must start at the treasury token, end at the venue's token, and be 2 to 4 hops.", retryable: false },
   FxQuoteTooExpensive: { hint: "The rate moved: buying the payout now costs more of the treasury than you allowed. Re-quote and raise amount_in_max, or wait.", retryable: true },
+  MlDsaKeyMismatch: { hint: "The ML-DSA public key presented is not the attestor this milestone named. Right scheme, wrong signer: check which key the employer committed to.", retryable: false },
   FxOutputShortfall: { hint: "The venue took the money and delivered less than it promised. Nothing was paid out. Do not retry this venue; tell the admin.", retryable: false },
 };
 

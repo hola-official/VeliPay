@@ -32,6 +32,10 @@
     "./errors": {
       "types": "./dist/errors.d.ts",
       "import": "./dist/errors.js"
+    },
+    "./mldsa": {
+      "types": "./dist/mldsa.d.ts",
+      "import": "./dist/mldsa.js"
     }
   },
   "files": [
@@ -39,12 +43,13 @@
   ],
   "scripts": {
     "build": "tsc -p tsconfig.json",
-    "test": "tsc -p tsconfig.json && node --test dist/receipt.test.js dist/errors.test.js dist/claim.test.js dist/milestone.test.js"
+    "test": "tsc -p tsconfig.json && node --test dist/receipt.test.js dist/errors.test.js dist/claim.test.js dist/milestone.test.js dist/mldsa.test.js"
   },
   "dependencies": {
     "@noble/ciphers": "^2.5.0",
     "@noble/curves": "^2.5.1",
     "@noble/hashes": "^2.5.1",
+    "@noble/post-quantum": "^0.8.1",
     "@stellar/stellar-sdk": "^17.5.0"
   },
   "devDependencies": {

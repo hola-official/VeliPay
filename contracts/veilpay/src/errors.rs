@@ -59,4 +59,7 @@ pub enum Error {
     FxQuoteTooExpensive = 33,
     /// The swap delivered less than it promised. Should be unreachable.
     FxOutputShortfall = 34,
+    /// The ML-DSA public key presented does not hash to the one the milestone
+    /// committed to. Right scheme, wrong attestor.
+    MlDsaKeyMismatch = 35,
 }

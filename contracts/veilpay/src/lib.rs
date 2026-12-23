@@ -43,6 +43,7 @@ mod test;
 mod test_sealed;
 #[cfg(test)]
 mod test_milestones;
+mod test_ml_dsa;
 #[cfg(test)]
 mod test_fx;
 
@@ -80,6 +81,11 @@ pub const MAX_ARTIFACT_LEN: u32 = 128;
 pub const MAX_FX_PATH: u32 = 4;
 const CLAIM_DOMAIN: &[u8] = b"veilpay-claim-v1";
 const ATTEST_DOMAIN: &[u8] = b"veilpay-attest-v1";
+/// The ML-DSA signing context. FIPS 204 lets the signer choose a domain
+/// separation string of up to 255 bytes, and every project on Stellar picked a
+/// different one, so a signature made for another project will not verify here
+/// and ours will not verify there. That is the point of it.
+const ML_DSA_CONTEXT: &[u8] = b"veilpay-mldsa-v1";
 
 #[contract]
 pub struct VeilPay;
@@ -842,6 +848,52 @@ impl VeilPay {
         env.crypto()
             .ed25519_verify(&milestone.expect, &digest, &signature);
         Self::pay_milestone(&env, &mut milestone, artifact)
+    }
+
+    /// Settle a milestone on a post-quantum attestation.
+    ///
+    /// The same shape as `settle_with_attestation` and for the same reason it
+    /// takes no auth: the recipient was fixed when the milestone was created,
+    /// so a proof can release the money but can never redirect it, and a
+    /// relayer can pay the fee. What differs is the scheme -- ML-DSA-65 from
+    /// NIST FIPS 204, verified by the host under Protocol 30 (CAP-87) -- so an
+    /// attestor whose signing key must outlive a quantum attacker can vouch for
+    /// delivered work without VeilPay trusting ed25519 to still hold.
+    ///
+    /// The public key travels with the signature because the milestone stores
+    /// only its hash; see `ProofKind::MlDsaAttestation`.
+    pub fn settle_with_ml_dsa_attestation(
+        env: Env,
+        milestone_id: u32,
+        artifact: BytesN<32>,
+        public_key: BytesN<1952>,
+        signature: BytesN<3309>,
+    ) -> Result<u32, Error> {
+        let mut milestone = Self::open_milestone(&env, milestone_id)?;
+        if milestone.kind != ProofKind::MlDsaAttestation {
+            return Err(Error::WrongProofKind);
+        }
+        if Self::ml_dsa_key_hash(env.clone(), public_key.clone()) != milestone.expect {
+            return Err(Error::MlDsaKeyMismatch);
+        }
+        let digest: Bytes =
+            Self::get_attestation_digest(env.clone(), milestone_id, artifact.clone()).into();
+        // Traps on a bad signature, like ed25519_verify.
+        env.crypto().ml_dsa_65_verify(
+            &public_key,
+            &digest,
+            &signature,
+            &Bytes::from_slice(&env, ML_DSA_CONTEXT),
+        );
+        Self::pay_milestone(&env, &mut milestone, artifact)
+    }
+
+    /// What to pass as `expect` when creating an `MlDsaAttestation` milestone:
+    /// the SHA-256 of the attestor public key. Readable so a caller can commit
+    /// to exactly what the contract will check, rather than hashing it the same
+    /// way and hoping.
+    pub fn ml_dsa_key_hash(env: Env, public_key: BytesN<1952>) -> BytesN<32> {
+        env.crypto().sha256(&public_key.into()).to_bytes()
     }
 
     /// The 32 bytes an attestor signs to release a milestone:

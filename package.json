@@ -15,6 +15,7 @@
     "deploy:testnet": "node scripts/deploy-testnet.mjs",
     "demo:sealed": "npm run build -w @veilpay/sdk && node scripts/sealed-demo.mjs",
     "demo:milestone": "npm run build -w @veilpay/sdk && node scripts/milestone-demo.mjs",
-    "demo:fx": "npm run build -w @veilpay/sdk && node scripts/fx-demo.mjs"
+    "demo:fx": "npm run build -w @veilpay/sdk && node scripts/fx-demo.mjs",
+    "demo:pq": "node scripts/pq-demo.mjs"
   }
 }

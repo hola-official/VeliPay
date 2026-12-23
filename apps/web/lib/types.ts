@@ -36,7 +36,7 @@ export type Milestone = {
   recipient: string;
   /** Stroops, as a decimal string. */
   amount: string;
-  kind: "attestation" | "preimage";
+  kind: "attestation" | "preimage" | "ml-dsa-attestation";
   /** An attestor ed25519 public key, or sha256(artifact), per kind. */
   expect: string;
   commitment: string;

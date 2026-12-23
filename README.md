@@ -8,7 +8,7 @@ Companies, DAOs and AI agents need to pay people from a shared treasury without 
 
 Those per-person amounts are hidden, but they are not unchecked: each is a Pedersen commitment, and the contract **adds the commitments up and refuses any batch whose hidden amounts do not sum to the total it reserves** — spend caps enforced on figures the ledger cannot read. Anyone can re-run that check, and it needs no proving system or trusted setup.
 
-**Live on Stellar Testnet:** [`CCQYWKYBJDSMNWIH6NMGEAY2FCTQXSWEHISE4URMTVHKO2A2LO7DHE2V`](https://stellar.expert/explorer/testnet/contract/CCQYWKYBJDSMNWIH6NMGEAY2FCTQXSWEHISE4URMTVHKO2A2LO7DHE2V). Accounts and transaction hashes are in [DEPLOYMENTS.md](DEPLOYMENTS.md).
+**Live on Stellar Testnet:** [`CDNHULRVJKX23XVVKXEKSQKQBSCHHJMEHCG7H46J7ZQWTQ7RIIQU56LG`](https://stellar.expert/explorer/testnet/contract/CDNHULRVJKX23XVVKXEKSQKQBSCHHJMEHCG7H46J7ZQWTQ7RIIQU56LG). Accounts and transaction hashes are in [DEPLOYMENTS.md](DEPLOYMENTS.md).
 
 ## Quickstart
 
@@ -141,12 +141,13 @@ A milestone is money committed to one deliverable. `create_milestone` reserves t
 
 The recipient is fixed at creation, and that is what makes the rest safe: settling needs **no authorization at all**. A proof releases the money but can never redirect it, so anyone may submit one — including a relayer paying the fee for a contractor with an empty account.
 
-Two kinds of proof, chosen per milestone:
+Three kinds of proof, chosen per milestone:
 
 | Kind | `expect` stores | Released by | What it actually proves |
 |---|---|---|---|
 | `Attestation` | an attestor's ed25519 public key | that attestor's signature over `sha256("veilpay-attest-v1" ‖ contract ‖ milestone_id ‖ artifact)` | a named party vouches the work landed — as good as that party's own check, no better |
 | `Preimage` | `sha256(artifact)` | presenting the artifact | that the sender knew the artifact. **Not** that any work was delivered |
+| `MlDsaAttestation` | `sha256(attestor ML-DSA-65 public key)` | that attestor's post-quantum signature over the same digest | the same as `Attestation`, by a key a quantum attacker cannot forge |
 
 The digest names the contract and the milestone, so an attestation cannot be replayed onto another milestone or another deployment, and it covers the artifact, so a signature for one deliverable cannot release a milestone by presenting another. Prefer attestation where the distinction matters; a preimage is a shared secret, and anyone who learns it can trigger the payment.
 
@@ -154,6 +155,20 @@ Settling writes an ordinary audit record, so a milestone payment lands in the sa
 
 ```bash
 npm run demo:milestone   # commit, forge an attestation (refused), attest properly, pay; then the preimage kind
+```
+
+### Post-quantum attestations
+
+An attestor key can sit in a CI system for years, so it is a fair place to want a signature a quantum computer cannot forge. `ProofKind::MlDsaAttestation` takes an **ML-DSA-65** signature — the lattice scheme NIST standardised in [FIPS 204](https://nvlpubs.nist.gov/nistpubs/FIPS/NIST.FIPS.204.pdf) — which the host verifies natively under **Protocol 30** ([CAP-87](https://github.com/stellar/stellar-protocol/blob/master/core/cap-0087.md)). Nothing else about the flow changes: the recipient is still fixed at creation, so the proof still cannot redirect the payment.
+
+A verifying key is 1952 bytes and `expect` holds 32, so the milestone commits to `sha256(key)` and the settler presents the key alongside the signature; the contract checks the hash before it checks anything else, and answers **#35 `MlDsaKeyMismatch`** when the key is not the attestor the employer named. Signatures are made under the context string `veilpay-mldsa-v1`, so a signature made for another project on Stellar will not verify here and ours will not verify there.
+
+**What this does not do:** the transaction carrying the settlement is still signed with ed25519, as every Stellar transaction is — Protocol 30 added in-contract verification, not a new envelope signature. This hardens the attestor's promise, not the network path.
+
+There is also **`contracts/pq-account/`**: a contract account whose `__check_auth` accepts one ML-DSA-65 signer and nothing else. Make it VeilPay's operator or admin and that authority is post-quantum, while the spend caps and instant revocation go on working — the contract never knows which scheme authorised the call. It has exactly one signer on purpose: an account that accepts *either* ed25519 *or* ML-DSA for the same action is no safer than ed25519, because an attacker who can forge the weaker signature never touches the stronger one.
+
+```bash
+npm run demo:pq          # commit, forge (refused), wrong attestor (#35), ed25519 (#27), then pay on the real attestation
 ```
 
 ## Testing it

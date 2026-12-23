@@ -511,3 +511,101 @@ A refusal with an error number is the system **working**. The contract is
 supposed to say no. The tests and demos above are mostly built around checking
 that it says no at the right moments — that is the part that is hard to get
 right, and the part worth your attention when reviewing this.
+
+---
+
+## Feature 8 — Post-quantum attestations (ML-DSA-65)
+
+### What it is, in plain terms
+
+A milestone attestor is whoever vouches that work landed — a CI bot, a delivery
+service — and its signature is what releases the money. That key may sit in the
+same CI system for years, which is exactly the kind of key people worry about a
+future quantum computer forging.
+
+So a milestone can ask for a different kind of signature: **ML-DSA-65**, the
+lattice scheme NIST standardised in FIPS 204. Stellar's Protocol 30 taught the
+host to verify it, so the check happens on-chain, in the contract, not in a
+script you have to trust.
+
+There is also a second contract, `contracts/pq-account/`: a Stellar account
+whose only signer is post-quantum. Point VeilPay's operator at it and the
+agent's spending authority is post-quantum too, while the spend caps carry on
+working exactly as before.
+
+### Why it is built this way
+
+**The key is stored as a hash.** An ML-DSA-65 verifying key is 1952 bytes. The
+milestone's `expect` field holds 32. So the milestone commits to
+`sha256(public_key)`, and whoever settles presents the key along with the
+signature; the contract hashes it and checks it matches before verifying
+anything. This is what the other ML-DSA verifiers on Stellar do, for the same
+reason, and it gives nothing away — a key that hashes correctly *is* the key the
+employer named.
+
+**One signer, not two.** `pq-account` accepts ML-DSA and nothing else. An
+account that accepted *either* ed25519 *or* ML-DSA for the same action would be
+no safer than ed25519: an attacker who can forge the weaker signature simply
+never touches the stronger one. Requiring both is a real design, offering a
+choice is not.
+
+**A context string.** Signatures are made under `veilpay-mldsa-v1`. FIPS 204
+lets the signer pick one, and every project on Stellar picked differently, so a
+signature made for another project cannot be replayed here.
+
+### What it does *not* do
+
+The transaction carrying the settlement is still signed with ed25519, like every
+Stellar transaction. Protocol 30 added verification *inside contracts*, not a
+new envelope signature. So this hardens the attestor's promise, not the network
+path. Post-quantum signing for ordinary Stellar accounts is on the roadmap, not
+shipped.
+
+### How to verify it
+
+```bash
+cd contracts && cargo test ml_dsa -- --nocapture
+```
+
+Eight tests, signing with `fips204` — a real FIPS 204 implementation, not a
+fixture — so the test signs exactly what the host verifies. Watch for
+`a_signature_made_for_another_context_is_refused`, which proves the context
+string is load-bearing, and the printed CPU cost.
+
+```bash
+cd contracts && cargo test -p pq-account -- --nocapture
+```
+
+Nine tests on the smart account, including that an uninitialised account
+authorises nothing and that its signer cannot be replaced.
+
+```bash
+npm run demo:pq
+```
+
+Against the live Testnet contracts. You should see, in order:
+
+| Step | Expected |
+|---|---|
+| Key size | `attestor key: 1952 bytes (ML-DSA-65)` |
+| Commitment agreement | the contract and the SDK print the same hash |
+| Forged signature | refused — `Error(Crypto, InvalidInput)`, the host trapping |
+| Valid signature, wrong attestor | refused — `MlDsaKeyMismatch (#35)` |
+| ed25519 on a post-quantum milestone | refused — `WrongProofKind (#27)` |
+| The real attestation | **2 XLM paid**, kind reads back `ml-dsa-attestation` |
+| The smart account | its enrolled signer hash |
+
+In the console, open **Milestones**, pick **Post-quantum**, generate an attestor
+key and commit a milestone; settle it from the same tab. The signing happens in
+your browser — the key never reaches a server — and the lattice code is loaded
+only at that point, so reading the ledger never downloads it.
+
+### Cost, which is the real question
+
+| Operation | CPU instructions | Share of the 100M mainnet limit |
+|---|---|---|
+| Milestone settled on an ML-DSA attestation | 3,015,726 | 3.0% |
+| `__check_auth` on the post-quantum account | 2,675,104 | 2.7% |
+
+Both tests enforce real mainnet resource limits, so these are checked, not
+estimated. It fits comfortably — the cost is in the bytes, not the arithmetic.

@@ -23,7 +23,30 @@ import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex, hexToBytes, randomBytes, utf8ToBytes } from "@noble/hashes/utils.js";
 import { ReceiptError } from "./receipt.js";
 
-export type ProofKind = "attestation" | "preimage";
+export type ProofKind = "attestation" | "preimage" | "ml-dsa-attestation";
+
+/**
+ * The on-chain discriminants, mirroring `ProofKind` in types.rs.
+ *
+ * A table rather than a conditional, because a conditional silently sends an
+ * unrecognised kind down the ed25519 path: an employer who asked for a
+ * post-quantum attestor would get a classical one and never be told.
+ */
+export const PROOF_KINDS = { attestation: 0, preimage: 1, "ml-dsa-attestation": 2 } as const;
+
+/** The discriminant for a kind, refusing anything that is not one. */
+export function proofKindCode(kind: ProofKind): number {
+  const code = PROOF_KINDS[kind];
+  if (code === undefined) throw new ReceiptError(`unknown proof kind: ${String(kind)}`);
+  return code;
+}
+
+/** The kind a discriminant stands for, refusing anything unrecognised. */
+export function proofKindName(code: number): ProofKind {
+  const found = (Object.keys(PROOF_KINDS) as ProofKind[]).find((k) => PROOF_KINDS[k] === code);
+  if (!found) throw new ReceiptError(`unknown proof kind code: ${code}`);
+  return found;
+}
 
 /** A fresh attestor keypair. Keep `secretKey` off-chain; publish `publicKey`. */
 export function generateAttestorKey(): { secretKey: string; publicKey: string } {

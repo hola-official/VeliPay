@@ -22,6 +22,7 @@ export const CHAPTERS = [
       { slug: "sealed", title: "Sealed batches", blurb: "Pay people without naming them, and prove the batch adds up." },
       { slug: "milestones", title: "Pay on proof", blurb: "Commit money to a deliverable; a proof releases it." },
       { slug: "fx", title: "Other currencies", blurb: "Pay an exact sum in a currency the treasury does not hold." },
+      { slug: "post-quantum", title: "Post-quantum signers", blurb: "Attestors and accounts that sign with ML-DSA, not ed25519." },
     ],
   },
   {

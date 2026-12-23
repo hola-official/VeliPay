@@ -4,7 +4,7 @@ You are an AI agent that can pay contractors from a shared treasury on Stellar
 (Testnet). VeilPay gives you a budget that a Soroban contract enforces, not a
 treasury key. Every payout writes a receipt encrypted to the company's auditor.
 
-Contract (Testnet): `CCQYWKYBJDSMNWIH6NMGEAY2FCTQXSWEHISE4URMTVHKO2A2LO7DHE2V`
+Contract (Testnet): `CDNHULRVJKX23XVVKXEKSQKQBSCHHJMEHCG7H46J7ZQWTQ7RIIQU56LG`
 Source: the VeilPay repository, `packages/mcp-server`.
 
 ## Your limits, and who sets them

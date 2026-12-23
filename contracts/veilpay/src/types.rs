@@ -123,6 +123,17 @@ pub enum ProofKind {
     /// money. Simpler, but it only proves the sender knew the artifact: treat
     /// it as a shared secret, not as evidence that anything was delivered.
     Preimage = 1,
+    /// `expect` is `sha256(attestor ML-DSA-65 public key)`. The same promise as
+    /// `Attestation`, carried by a post-quantum signature instead of an ed25519
+    /// one.
+    ///
+    /// The hash rather than the key, because a FIPS 204 ML-DSA-65 verifying key
+    /// is 1952 bytes and `expect` holds 32. The settler carries the key and the
+    /// contract checks it hashes to what the milestone committed to -- the same
+    /// arrangement the ecosystem ML-DSA verifiers use, for the same reason. It
+    /// costs nothing in trust: a key that hashes correctly is the key the
+    /// employer named.
+    MlDsaAttestation = 2,
 }
 
 /// Money committed to one deliverable, released when its proof arrives.
