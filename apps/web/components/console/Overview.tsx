@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { fmtXlm, short, when } from "@/lib/format";
 import type { AppState, Wallet } from "@/lib/types";
 import { useAction } from "@/lib/useAction";
+import { QuotaBar, StaggerRow, StaggerRows } from "../motion";
 import { Button, ExtLink, Field, Figure, inputCls, NoticeBar, Panel, StatusPill, Veil } from "../ui";
 
 /** A cell in the summary band. The band is one sheet, divided by rules. */
@@ -44,6 +45,14 @@ export function Overview({ state, wallet, refresh, go }: { state: AppState; wall
         </Cell>
         <Cell>
           <Figure value={fmtXlm(operator.remainingXlm)} unit="XLM" name="Agent can still spend" note="In the rolling 24 hours" />
+          {policy && (
+            <div className="mt-3">
+              <QuotaBar
+                used={Number(policy.dailyCapXlm) - Number(operator.remainingXlm)}
+                total={Number(policy.dailyCapXlm)}
+              />
+            </div>
+          )}
         </Cell>
         <Cell>
           <Figure
@@ -163,9 +172,10 @@ export function Overview({ state, wallet, refresh, go }: { state: AppState; wall
             .
           </p>
         ) : (
+          <StaggerRows>
           <ul className="rows -my-3">
             {state.records.slice(0, 6).map((r, i) => (
-              <li key={r.id} className="flex flex-wrap items-center gap-x-5 gap-y-2 py-3">
+              <StaggerRow key={r.id} className="flex flex-wrap items-center gap-x-5 gap-y-2 py-3">
                 <span className="tnum w-8 shrink-0 font-mono text-xs text-dim">{String(r.id).padStart(3, "0")}</span>
                 <span className="min-w-0 flex-1">
                   <span className="block truncate font-mono text-[13px] text-fg">
@@ -174,9 +184,10 @@ export function Overview({ state, wallet, refresh, go }: { state: AppState; wall
                   <span className="block text-xs text-dim">{when(r.timestamp)}</span>
                 </span>
                 <Veil commitment={r.commitment} delay={i * 60} />
-              </li>
+              </StaggerRow>
             ))}
           </ul>
+          </StaggerRows>
         )}
       </Panel>
     </div>

@@ -176,7 +176,7 @@ export function FxPayouts({ state, wallet, refresh }: { state: AppState; wallet:
             </div>
 
             {warning && (
-              <p role="status" className="mt-4 rounded-lg border border-warn/40 bg-warn/10 px-3 py-2 text-sm text-amber-100">
+              <p role="status" className="mt-4 rounded-lg border border-warn/40 bg-warn/10 px-3 py-2 text-sm text-fg">
                 {warning}
               </p>
             )}

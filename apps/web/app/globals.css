@@ -1,25 +1,45 @@
 @import "tailwindcss";
 
-/* VeilPay. The page is a ruled ledger sheet drawn in ink; the only colour
-   events on it are a seal and a verification. Emerald and amber are semantic,
-   never decoration: emerald = verified / decrypted, amber = masked / encrypted.
-   Nothing else is tinted, which is what leaves the seal room to be the one
-   thing you look at. */
+/* VeilPay is a released document.
+   =================================
+   A payroll on a public ledger is a record everyone may read with the salaries
+   blacked out, and an auditor who holds the unredacted copy. So the page is a
+   document on a desk, and the two states that matter are the two states a
+   released document has:
+
+     masked  -> a bar of ink. Not a colour. A hidden salary is not a warning,
+                it is the product working, and tinting it amber made every
+                sealed figure read as a problem.
+     opened  -> violet stamp ink, the colour an audit stamp has always been.
+
+   Nothing else on the page is tinted, which is what leaves those two room to
+   mean something. */
 @theme {
-  /* Ink and paper. Indigo-leaning rather than neutral near-black, so the sheet
-     reads as ink and not as generic dark UI chrome. */
-  --color-bg: #0a0f1c;
-  --color-raised: #0e1526;
-  --color-card: #10172a;
-  --color-line: #24334f;
+  /* Paper, and the desk it lies on. Cool and grey rather than cream: this is
+     security paper, not stationery. */
+  --color-bg: #e3e7ec;
+  --color-raised: #eef1f5;
+  --color-card: #f8f9fb;
+  --color-line: #c3ccd7;
   /* Hairlines inside a sheet: quieter than the sheet's own edge. */
-  --color-hair: #1a2540;
-  --color-fg: #edf1f8;
-  --color-mute: #94a2bc;
-  --color-dim: #5c6a86;
-  --color-ok: #10b981;
-  --color-mask: #f59e0b;
-  --color-bad: #f87171;
+  --color-hair: #dde3ea;
+  --color-fg: #13181f;
+  --color-mute: #525d6b;
+  --color-dim: #7c8795;
+  /* The stamp: what an authorised reader leaves behind. */
+  --color-stamp: #4c2fb8;
+  /* Redaction. The same ink as the text, because that is what a redaction is:
+     the text, obliterated. */
+  --color-void: #13181f;
+  /* Caution -- you are about to exceed a cap. Amber can finally mean this,
+     now that masking is ink: the two were sharing one colour and the warning
+     always lost. (border-warn was referenced by two components and resolved to
+     nothing at all, so those boxes had no border for months.) */
+  --color-warn: #9a5b00;
+  /* Kept under their old names so every component inherits the new meaning. */
+  --color-ok: #4c2fb8;
+  --color-mask: #13181f;
+  --color-bad: #b3261e;
   /* The faces come from next/font in app/layout.tsx, which self-hosts them. */
   --font-sans: var(--font-sans-face), ui-sans-serif, system-ui, sans-serif;
   --font-mono: var(--font-mono-face), "Geist Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
@@ -32,7 +52,7 @@
 }
 
 html {
-  color-scheme: dark;
+  color-scheme: light;
 }
 body {
   background: var(--color-bg);
@@ -93,10 +113,12 @@ body {
   background: var(--color-card);
   border: 1px solid var(--color-line);
   border-radius: var(--radius-sheet);
+  /* One hairline shadow, not a soft grey blur: paper lifted off a desk. */
+  box-shadow: 0 1px 0 rgb(19 24 31 / 0.04), 0 1px 2px rgb(19 24 31 / 0.04);
 }
 .sheet-band {
   border-bottom: 1px solid var(--color-line);
-  background: linear-gradient(to bottom, rgb(255 255 255 / 0.022), transparent);
+  background: linear-gradient(to bottom, rgb(19 24 31 / 0.028), transparent);
 }
 /* The margin rule. Drawn inside the body so it stops under the header band. */
 .sheet-ruled {
@@ -118,22 +140,31 @@ body {
   border-top: 1px solid var(--color-hair);
 }
 
-/* ---- The seal ---------------------------------------------------------
-   A masked value is a strip of amber wax over the figure. Closed it is hatched
-   and opaque; opened it clears to emerald. This is the one bold element. */
+/* ---- The redaction ----------------------------------------------------
+   A masked value is a bar of ink laid over the figure, the way a released
+   document is redacted. Closed it is solid and you can see there was something
+   there; opened it clears and the figure underneath carries the stamp. This is
+   the one bold element on the page. */
 .veil {
+  background: var(--color-void);
+  box-shadow: inset 0 0 0 1px rgb(19 24 31 / 0.9);
+}
+/* A faint tooth along the top edge, so the bar reads as laid on rather than
+   cut out. */
+.veil::after {
+  content: "";
+  position: absolute;
+  inset: 0;
   background: repeating-linear-gradient(
-    135deg,
-    rgb(245 158 11 / 0.17) 0 5px,
-    rgb(245 158 11 / 0.05) 5px 10px
+    90deg,
+    rgb(255 255 255 / 0.07) 0 2px,
+    transparent 2px 5px
   );
-  box-shadow:
-    inset 0 0 0 1px rgb(245 158 11 / 0.38),
-    inset 0 1px 0 rgb(245 158 11 / 0.12);
+  pointer-events: none;
 }
 .veil-open {
-  background: rgb(16 185 129 / 0.09);
-  box-shadow: inset 0 0 0 1px rgb(16 185 129 / 0.38);
+  background: rgb(76 47 184 / 0.08);
+  box-shadow: inset 0 0 0 1px rgb(76 47 184 / 0.32);
   transition: background 0.4s ease, box-shadow 0.4s ease;
 }
 

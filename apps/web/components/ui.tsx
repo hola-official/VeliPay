@@ -1,4 +1,5 @@
 "use client";
+import { CipherReveal } from "./motion";
 import { useEffect, useRef, useState } from "react";
 
 export function Panel({
@@ -109,7 +110,7 @@ export function NoticeBar({ notice, explorer, onClose }: { notice: Notice; explo
   return (
     <div
       role={ok ? "status" : "alert"}
-      className={`settle flex flex-wrap items-center gap-x-3 gap-y-1 rounded-[var(--radius-sheet)] border px-4 py-3 text-sm ${ok ? "border-line bg-raised text-fg" : "border-bad/40 bg-bad/10 text-red-100"}`}
+      className={`settle flex flex-wrap items-center gap-x-3 gap-y-1 rounded-[var(--radius-sheet)] border px-4 py-3 text-sm ${ok ? "border-line bg-raised text-fg" : "border-bad/40 bg-bad/10 text-bad"}`}
     >
       <span className={`size-2 rounded-full ${ok ? "bg-fg" : "bg-bad"}`} aria-hidden />
       <span>{notice.text}</span>
@@ -144,52 +145,38 @@ const reduced = () => typeof window !== "undefined" && window.matchMedia("(prefe
  */
 export function Veil({ commitment, plain, delay = 0, size = "md", label = true }: { commitment: string; plain?: string; delay?: number; size?: "md" | "lg"; label?: boolean }) {
   const masked = `0x${commitment.slice(0, 4)}…${commitment.slice(-4)}`;
-  const [text, setText] = useState(masked);
-  const [open, setOpen] = useState(false);
-  const timer = useRef<ReturnType<typeof setInterval> | null>(null);
+  const [armed, setArmed] = useState(false);
 
+  // Staggered down the column, so a page of receipts opens in reading order
+  // rather than all at once. The scramble itself is CipherReveal's.
   useEffect(() => {
-    if (timer.current) clearInterval(timer.current);
-    if (!plain) {
-      setOpen(false);
-      setText(masked);
-      return;
-    }
-    if (reduced()) {
-      setOpen(true);
-      setText(plain);
-      return;
-    }
-    let step = 0;
-    const len = Math.max(plain.length, masked.length);
-    const steps = 18;
-    const start = setTimeout(() => {
-      timer.current = setInterval(() => {
-        step++;
-        const solved = Math.floor((step / steps) * plain.length);
-        const noise = Array.from({ length: len - solved }, () => HEX[Math.floor(Math.random() * 16)]).join("");
-        setText(plain.slice(0, solved) + noise.slice(0, Math.max(0, plain.length - solved)));
-        if (step >= steps) {
-          clearInterval(timer.current!);
-          setText(plain);
-          setOpen(true);
-        }
-      }, 45);
-    }, delay);
-    return () => {
-      clearTimeout(start);
-      if (timer.current) clearInterval(timer.current);
-    };
-  }, [plain, masked, delay]);
+    if (!plain) return setArmed(false);
+    if (reduced()) return setArmed(true);
+    const t = setTimeout(() => setArmed(true), delay);
+    return () => clearTimeout(t);
+  }, [plain, delay]);
 
+  const open = Boolean(plain && armed);
   const pad = size === "lg" ? "px-3 py-1.5 text-[15px]" : "px-2.5 py-1 text-[13px]";
+
   return (
     <span
       title={plain ? "Decrypted with the auditor key and checked against the on-chain commitment" : `On-chain commitment 0x${commitment}`}
-      className={`tnum inline-flex min-w-[9.5rem] items-center justify-between gap-3 rounded-md font-mono ${pad} ${open ? "veil-open text-ok" : plain ? "veil text-fg" : "veil text-mask"}`}
+      className={`tnum relative inline-flex min-w-[9.5rem] items-center justify-between gap-3 overflow-hidden rounded-[3px] font-mono ${pad} ${open ? "veil-open text-ok" : "veil"}`}
     >
-      <span>{text}</span>
-      {(label || !open) && <span className={`text-[11px] font-sans font-medium ${open ? "text-ok" : "text-mask/80"}`}>{open ? "Verified" : "Sealed"}</span>}
+      {open ? (
+        <>
+          <CipherReveal value={plain!} durationMs={400} />
+          {label && <span className="font-sans text-[11px] font-medium text-ok">Verified</span>}
+        </>
+      ) : (
+        <>
+          {/* Knocked out of the ink, the way an annotation on a redaction is:
+              the figure is gone, but you can see that something was struck. */}
+          <span className="relative z-10 text-card/55">{masked}</span>
+          <span className="relative z-10 font-sans text-[11px] font-medium text-card/80">Sealed</span>
+        </>
+      )}
     </span>
   );
 }

@@ -46,6 +46,15 @@ export type ActionBody =
       amountInMax: string;
     }
   /** Releases a preimage milestone by presenting the artifact bytes. */
+  /** Admin recovery: move free treasury funds out. Reserved funds cannot leave. */
+  | { action: "withdraw"; to: string; amountXlm: string }
+  /** Admin: rotate the auditor key. Old records stay readable by the old key. */
+  | { action: "auditor-key"; publicKey: string }
+  /** Admin: allowlist or drop a (router, token_out) FX venue. */
+  | { action: "fx-venue"; router: string; tokenOut: string; remove?: boolean }
+  /** Admin: return an expired batch or milestone's funds to the treasury. */
+  | { action: "close-batch"; batchId: number }
+  | { action: "close-milestone"; milestoneId: number }
   | { action: "settle-preimage"; milestoneId: number; artifact: string }
   /** Releases an attestation milestone with the attestor's signature. */
   | { action: "settle-attestation"; milestoneId: number; artifact: string; signature: string }
@@ -167,6 +176,33 @@ export async function toCall(body: ActionBody, source: string) {
           ciphertext: Buffer.from(sealed.ciphertext, "hex"),
         },
       };
+    }
+    case "withdraw": {
+      return {
+        method: "withdraw_treasury" as const,
+        args: { to: resolve(body.to), amount: toStroops(body.amountXlm) },
+      };
+    }
+    case "auditor-key": {
+      if (!HEX32.test(String(body.publicKey))) throw new BadRequest("an auditor key must be 32 bytes of hex");
+      return {
+        method: "update_auditor_key" as const,
+        args: { new_auditor_pubkey: Buffer.from(body.publicKey, "hex") },
+      };
+    }
+    case "fx-venue": {
+      if (!C.test(String(body.router))) throw new BadRequest("a router must be a C… contract address");
+      if (!C.test(String(body.tokenOut))) throw new BadRequest("a payout token must be a C… contract address");
+      const args = { router: body.router, token_out: body.tokenOut };
+      return body.remove
+        ? { method: "remove_fx_venue" as const, args }
+        : { method: "set_fx_venue" as const, args };
+    }
+    case "close-batch": {
+      return { method: "close_expired_batch" as const, args: { batch_id: milestoneId(body.batchId) } };
+    }
+    case "close-milestone": {
+      return { method: "close_expired_milestone" as const, args: { milestone_id: milestoneId(body.milestoneId) } };
     }
     case "settle-preimage": {
       if (!isHex(body.artifact, 128)) throw new BadRequest("an artifact must be 1 to 128 bytes");

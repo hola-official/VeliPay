@@ -4,7 +4,7 @@ import { DocsNav } from "@/components/docs-nav";
 
 export default function DocsLayout({ children }: { children: React.ReactNode }) {
   return (
-    <div className="overflow-x-hidden">
+    <div className="overflow-x-clip">
       <header className="sticky top-0 z-10 border-b border-line bg-bg/90 backdrop-blur">
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-4 sm:px-6">
           <div className="flex items-center gap-3">

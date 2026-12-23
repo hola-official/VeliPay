@@ -640,6 +640,32 @@ export class VeilPayClient {
   }
 
   /** Admin: allow an operator to buy `tokenOut` at `router`. */
+  /**
+   * Admin recovery: move treasury funds out to an address.
+   *
+   * Only the free balance can leave -- anything reserved for a sealed batch or
+   * an unsettled milestone is already promised, and the contract refuses to
+   * break that promise with #13.
+   */
+  async withdrawTreasury(admin: Signer, to: string, amount: bigint): Promise<TxResult<void>> {
+    return this.write<void>(admin, "withdraw_treasury", { to, amount });
+  }
+
+  /**
+   * Rotate the auditor's key. Records already written keep the version they
+   * were sealed under, so an old auditor key still opens the old receipts and a
+   * new one opens everything after -- rotating does not blind the books.
+   */
+  async updateAuditorKey(admin: Signer, newAuditorPubkey: string): Promise<TxResult<void>> {
+    return this.write<void>(admin, "update_auditor_key", { new_auditor_pubkey: buf(newAuditorPubkey) });
+  }
+
+  /** Admin: return an expired sealed batch's unclaimed funds to the treasury. */
+  async closeExpiredBatch(admin: Signer, batchId: number): Promise<TxResult<bigint>> {
+    const r = await this.write<bigint>(admin, "close_expired_batch", { batch_id: batchId });
+    return { ...r, result: BigInt(r.result as any) };
+  }
+
   async setFxVenue(admin: Signer, router: string, tokenOut: string) {
     return this.write<void>(admin, "set_fx_venue", { router, token_out: tokenOut });
   }
@@ -749,13 +775,6 @@ export class VeilPayClient {
     return this.write<void>(from, "deposit_treasury", { from: from.publicKey, amount });
   }
 
-  withdrawTreasury(admin: Signer, to: string, amount: bigint) {
-    return this.write<void>(admin, "withdraw_treasury", { to, amount });
-  }
-
-  updateAuditorKey(admin: Signer, newPublicKey: string) {
-    return this.write<void>(admin, "update_auditor_key", { new_auditor_pubkey: Buffer.from(newPublicKey, "hex") });
-  }
 }
 
 /** Decrypts every record the view key can open. Records for other keys are kept with an error. */

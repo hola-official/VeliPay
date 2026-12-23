@@ -148,7 +148,7 @@ export function SealedPayouts({ state, wallet, refresh }: { state: AppState; wal
           </div>
           <Button disabled={incomplete} busy={busy} onClick={submit}>Seal and create {rows.length} claim {rows.length > 1 ? "links" : "link"}</Button>
         </div>
-        {warning && <p className="mt-4 rounded-lg border border-mask/30 bg-mask/5 px-3 py-2.5 text-sm text-amber-100">{warning}</p>}
+        {warning && <p className="mt-4 rounded-lg border border-mask/30 bg-mask/5 px-3 py-2.5 text-sm text-fg">{warning}</p>}
       </Panel>
       <NoticeBar notice={notice} explorer={explorerUrl} onClose={() => setNotice(null)} />
       <p className="text-sm leading-relaxed text-dim">

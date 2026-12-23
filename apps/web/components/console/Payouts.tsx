@@ -3,6 +3,7 @@ import { useState } from "react";
 import { fmtXlm, short } from "@/lib/format";
 import type { AppState, Wallet } from "@/lib/types";
 import { useAction } from "@/lib/useAction";
+import { Odometer, QuotaBar, SettlementBeam } from "../motion";
 import { Button, inputCls, NoticeBar, Panel } from "../ui";
 import { FxPayouts } from "./FxPayouts";
 import { SealedPayouts } from "./SealedPayouts";
@@ -115,20 +116,38 @@ function NamedPayouts({ state, wallet, refresh }: { state: AppState; wallet: Wal
         <div className="mt-6 flex flex-col gap-4 border-t border-line pt-5 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <p className="text-[13px] text-mute">Batch total</p>
-            <p className="tnum font-mono text-2xl font-medium text-fg">
-              {fmtXlm(String(total))} <span className="text-sm text-mute">XLM</span>
+            <p className="text-2xl font-medium text-fg">
+              <Odometer value={total} /> <span className="text-sm text-mute">XLM</span>
             </p>
             <p className="mt-0.5 text-xs text-dim">
               {fmtXlm(operator.remainingXlm)} XLM left today{policy ? `, ${policy.maxPerTxXlm} XLM per payout` : ""}
             </p>
+            {policy && (
+              <div className="mt-3 max-w-xs">
+                <QuotaBar
+                  used={Number(policy.dailyCapXlm) - remaining}
+                  total={Number(policy.dailyCapXlm)}
+                  pending={total}
+                  over={Boolean(warning)}
+                  label="This agent, rolling 24 hours"
+                />
+              </div>
+            )}
           </div>
-          <Button disabled={!isOperator || incomplete} busy={busy === "payout"} onClick={submit}>
-            Pay {rows.length} {rows.length > 1 ? "people" : "person"} on Testnet
-          </Button>
+          <div>
+            <Button disabled={!isOperator || incomplete} busy={busy === "payout"} onClick={submit}>
+              Pay {rows.length} {rows.length > 1 ? "people" : "person"} on Testnet
+            </Button>
+            {busy === "payout" && (
+              <div className="mt-3 w-56">
+                <SettlementBeam stage={1} />
+              </div>
+            )}
+          </div>
         </div>
 
         {warning && (
-          <p className="mt-4 rounded-lg border border-mask/30 bg-mask/5 px-3 py-2.5 text-sm text-amber-100">
+          <p className="mt-4 rounded-lg border border-mask/30 bg-mask/5 px-3 py-2.5 text-sm text-fg">
             {warning} You can still send it to see the rejection.
           </p>
         )}

@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { TESTNET } from "@veilpay/sdk/config";
 import { Mark, Wordmark } from "@/components/brand";
+import { Release } from "@/components/landing/Release";
 import { LiveLedger } from "@/components/landing/LiveLedger";
 
 const contractId = process.env.VEILPAY_CONTRACT_ID || TESTNET.contractId;
@@ -48,7 +49,7 @@ const mcpConfig = `{
 
 export default function Landing() {
   return (
-    <div className="overflow-x-hidden">
+    <div className="overflow-x-clip">
       <header className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-5 sm:px-6">
         <Wordmark />
         <nav className="flex items-center gap-1 text-sm text-mute sm:gap-2">
@@ -65,12 +66,13 @@ export default function Landing() {
       <main>
         <section className="mx-auto grid max-w-6xl gap-12 px-4 pt-10 pb-20 sm:px-6 lg:grid-cols-[1.05fr_1fr] lg:items-center lg:gap-16 lg:pt-20 lg:pb-28">
           <div className="max-w-xl">
-            <h1 className="text-[clamp(2.3rem,5.2vw,3.9rem)] leading-[1.02] font-semibold tracking-[-0.035em] text-balance text-fg">
-              Payroll for people and agents, sealed for everyone but your auditor.
+            <h1 className="t-display text-balance text-fg">
+              Run payroll on a public ledger without publishing what anyone earns.
             </h1>
             <p className="mt-6 max-w-[34rem] text-[17px] leading-relaxed text-mute">
-              Give a payroll clerk or an AI agent a budget the Stellar contract enforces. Every payout writes a sealed
-              receipt to the chain. Your auditor opens it, checks it against its commitment and exports the books.
+              Stellar settles in seconds and shows everybody everything, which is why payroll has stayed off it. VeilPay
+              pays your people and your agents on Stellar under a budget the contract enforces, and leaves every amount
+              struck out to the public and legible to one auditor holding one key.
             </p>
             <div className="mt-8 flex flex-wrap gap-3">
               <Link href="/console" className="inline-flex h-11 items-center rounded-lg bg-fg px-5 text-[15px] font-semibold text-bg hover:bg-white">
@@ -82,7 +84,21 @@ export default function Landing() {
             </div>
             <p className="mt-6 text-sm text-dim">Runs on Stellar Testnet with a pre-funded demo wallet. No sign-up, no real funds.</p>
           </div>
-          <LiveLedger />
+          <Release />
+        </section>
+
+        <section className="border-t border-line bg-raised/60">
+          <div className="mx-auto max-w-6xl px-4 py-16 sm:px-6">
+            <div className="mb-8 max-w-2xl">
+              <h2 className="t-section text-fg">And none of that was a mock-up.</h2>
+              <p className="mt-4 t-body measure text-mute">
+                Below are the receipts this deployment has actually written to Stellar Testnet, read live. Masked is
+                what any explorer sees. Open one with the auditor key and the figure appears, checked against the
+                commitment the chain has held since the payout.
+              </p>
+            </div>
+            <LiveLedger />
+          </div>
         </section>
 
         <section id="how" className="border-t border-line bg-raised/60">

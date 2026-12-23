@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { Mark } from "@/components/brand";
 import { Auditor } from "@/components/console/Auditor";
 import { Explorer } from "@/components/console/Explorer";
+import { TabIndicator } from "@/components/motion";
 import { Waiting } from "@/components/console/Waiting";
 import { Overview } from "@/components/console/Overview";
 import { Milestones } from "@/components/console/Milestones";
@@ -88,12 +89,11 @@ export default function ConsolePage() {
               key={s.id}
               onClick={() => go(s.id)}
               aria-current={section === s.id ? "page" : undefined}
-              className={`flex items-center gap-2.5 rounded-[var(--radius-control)] border-l-2 px-3 py-2 text-sm font-medium whitespace-nowrap transition-colors ${
-                section === s.id
-                  ? "border-l-fg bg-card text-fg"
-                  : "border-l-transparent text-mute hover:bg-card/60 hover:text-fg"
+              className={`relative flex items-center gap-2.5 rounded-[var(--radius-control)] px-3 py-2 text-sm font-medium whitespace-nowrap transition-colors ${
+                section === s.id ? "bg-card text-fg" : "text-mute hover:bg-card/60 hover:text-fg"
               }`}
             >
+              {section === s.id && <TabIndicator id="console-section" />}
               <span className="hidden sm:inline-flex"><Icon id={s.id} /></span>
               <span className="sm:hidden">{s.short}</span>
               <span className="hidden sm:inline">{s.label}</span>
@@ -145,7 +145,7 @@ export default function ConsolePage() {
 
         <main className="px-4 py-6 sm:px-8 sm:py-8">
           {error && state && (
-            <p role="status" className="mb-6 rounded-[var(--radius-sheet)] border border-bad/40 bg-bad/10 px-4 py-3 text-sm text-red-100">
+            <p role="status" className="mb-6 rounded-[var(--radius-sheet)] border border-bad/40 bg-bad/10 px-4 py-3 text-sm text-bad">
               Lost contact with Stellar Testnet ({error}). Showing the last state read; retrying every 15 seconds.
             </p>
           )}

@@ -23,7 +23,7 @@ export function Explorer({ state }: { state: AppState }) {
   const reserved = Number(state.reservedXlm);
   return (
     <div className="space-y-6">
-      <div className="rounded-[var(--radius-sheet)] border border-mask/30 bg-mask/5 px-5 py-4 text-sm leading-relaxed text-amber-100/90">
+      <div className="rounded-[var(--radius-sheet)] border border-mask/30 bg-mask/5 px-5 py-4 text-sm leading-relaxed text-fg/90">
         <p className="font-medium text-mask">What a stranger sees</p>
         <p className="mt-1">
           The VeilPay contract stores a commitment and a sealed receipt for each payout, never the role, invoice or amount.
@@ -64,7 +64,7 @@ export function Explorer({ state }: { state: AppState }) {
                 </div>
                 <p className="mt-1.5 text-xs">
                   {balances(b) ? (
-                    <span className="text-emerald-300">
+                    <span className="text-stamp">
                       Sealed amounts add up to the total — checked in your browser, no amount revealed
                     </span>
                   ) : (
