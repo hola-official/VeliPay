@@ -1,4 +1,4 @@
-import { client, contractors, demoAdmin, errorResponse, network, operatorAddress, sponsor, xlm } from "@/lib/server";
+import { client, contractors, demoAdmin, demoAdminEnabled, errorResponse, network, operatorAddress, sponsor, xlm } from "@/lib/server";
 
 export const dynamic = "force-dynamic";
 /**
@@ -76,7 +76,7 @@ export async function GET(req: Request) {
       },
       records,
       contractors,
-      demo: { wallet: Boolean(demoAdmin() && op), viewKey: Boolean(process.env.AUDITOR_VIEW_KEY), sponsor: Boolean(sponsor()) },
+      demo: { wallet: Boolean(demoAdmin() && op), viewKey: Boolean(process.env.AUDITOR_VIEW_KEY), sponsor: Boolean(sponsor()), admin: demoAdminEnabled() },
     }, { headers: { "Cache-Control": fresh ? "no-store" : SHARED_CACHE } });
   } catch (e) {
     return errorResponse(e);

@@ -39,7 +39,12 @@
     }
   },
   "files": [
-    "dist"
+    "dist/**/*.js",
+    "dist/**/*.d.ts",
+    "!dist/**/*.test.js",
+    "!dist/**/*.test.d.ts",
+    "README.md",
+    "LICENSE"
   ],
   "scripts": {
     "build": "tsc -p tsconfig.json",
@@ -55,5 +60,36 @@
   "devDependencies": {
     "@types/node": "^20.17.0",
     "typescript": "^5.9.3"
+  },
+  "description": "Confidential payroll and agent-spend rails on Stellar: sealed receipts an auditor view key opens, Pedersen commitment sums, ML-DSA attestations and policy-capped payouts.",
+  "license": "MIT",
+  "author": "hola-official",
+  "homepage": "https://github.com/hola-official/VeliPay#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/hola-official/VeliPay.git",
+    "directory": "packages/sdk"
+  },
+  "bugs": {
+    "url": "https://github.com/hola-official/VeliPay/issues"
+  },
+  "keywords": [
+    "stellar",
+    "soroban",
+    "payroll",
+    "confidential",
+    "privacy",
+    "pedersen",
+    "bn254",
+    "ml-dsa",
+    "post-quantum",
+    "auditor",
+    "payments"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "engines": {
+    "node": ">=20"
   }
 }

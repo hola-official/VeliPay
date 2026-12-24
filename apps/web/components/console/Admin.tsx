@@ -20,7 +20,11 @@ import { Button, ExtLink, Field, inputCls, NoticeBar, Panel, Row } from "../ui";
  */
 export function Admin({ state, wallet, refresh }: { state: AppState; wallet: Wallet; refresh: () => void }) {
   const { busy, notice, setNotice, act } = useAction(wallet, refresh);
-  const isAdmin = wallet.mode === "demo" || wallet.address === state.config.admin;
+  // The demo wallet governs the contract only where the deployment has opted
+  // into it. Everywhere else, being admin means holding the admin key -- which
+  // is what the contract checks, so the UI should not imply otherwise.
+  const demoGoverns = wallet.mode === "demo" && state.demo.admin;
+  const isAdmin = demoGoverns || (wallet.mode === "freighter" && wallet.address === state.config.admin);
 
   const [to, setTo] = useState(state.config.admin);
   const [amount, setAmount] = useState("");
@@ -40,10 +44,18 @@ export function Admin({ state, wallet, refresh }: { state: AppState; wallet: Wal
       <NoticeBar notice={notice} explorer={state.explorerUrl} onClose={() => setNotice(null)} />
 
       {!isAdmin && (
-        <p className="sheet px-4 py-3 text-sm text-fg">
-          You are connected as {short(wallet.address ?? "", 6)}, which is not this contract&apos;s admin. You can read
-          everything here; the contract will refuse the actions. Switch to the demo wallet to run them.
-        </p>
+        <div className="sheet px-4 py-3.5 text-sm">
+          <p className="font-medium text-fg">
+            {wallet.mode === "demo"
+              ? "This deployment will not sign admin actions with its own key."
+              : `You are connected as ${short(wallet.address ?? "", 6)}, which is not this contract's admin.`}
+          </p>
+          <p className="mt-1.5 text-mute">
+            {wallet.mode === "demo"
+              ? "The demo wallet holds the admin secret on the server, so allowing it here would hand the treasury, the auditor key and the agent's revocation to every visitor. Connect the admin wallet with Freighter to govern the contract, or set VEILPAY_DEMO_ADMIN=1 on a deployment only you can reach."
+              : "Everything here is readable by anyone — these are public contract reads. The contract itself refuses the actions to anyone but the admin, so the buttons below would fail."}
+          </p>
+        </div>
       )}
 
       {/* --- Treasury recovery ------------------------------------------- */}

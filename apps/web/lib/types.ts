@@ -71,7 +71,7 @@ export type AppState = {
   };
   records: AuditRecord[];
   contractors: { name: string; address: string }[];
-  demo: { wallet: boolean; viewKey: boolean; sponsor: boolean };
+  demo: { wallet: boolean; viewKey: boolean; sponsor: boolean; admin: boolean };
 };
 
 export type Wallet = { mode: "demo" } | { mode: "freighter"; address: string };

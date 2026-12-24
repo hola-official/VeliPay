@@ -281,6 +281,49 @@ export async function toCall(body: ActionBody, source: string) {
   }
 }
 
+/**
+ * Actions that only the contract's admin may perform.
+ *
+ * These are listed explicitly rather than derived from "whatever is not an
+ * operator action", so that adding a new action cannot quietly inherit the
+ * admin's authority by falling through a default branch.
+ */
+const ADMIN_ACTIONS = new Set<ActionBody["action"]>([
+  "policy",
+  "revoke",
+  "withdraw",
+  "auditor-key",
+  "fx-venue",
+  "close-batch",
+  "close-milestone",
+]);
+
+/**
+ * Whether this deployment will sign an admin action with the server's own admin
+ * key.
+ *
+ * It must be opted into, and it is off by default, because the alternative is
+ * indefensible: /api/demo holds ADMIN_SECRET, so anywhere this is on, every
+ * visitor to the site governs the contract -- they can empty the treasury,
+ * rotate the auditor key that reads the books, or revoke the agent. That is
+ * fine on a laptop and unacceptable on a public URL, and a default that is safe
+ * only as long as nobody deploys it is not a default.
+ *
+ * With it off, admin actions still work: they require a connected wallet whose
+ * address is the contract's admin, which is how the contract itself decides.
+ */
+export const demoAdminEnabled = () => process.env.VEILPAY_DEMO_ADMIN === "1";
+
+/** Refuse to govern the contract on a stranger's behalf. */
+export function assertDemoMayRun(action: ActionBody["action"]) {
+  if (ADMIN_ACTIONS.has(action) && !demoAdminEnabled()) {
+    throw new BadRequest(
+      "This deployment will not sign admin actions with its own key. Connect the admin wallet with Freighter, " +
+        "or set VEILPAY_DEMO_ADMIN=1 to allow demo-signed admin actions on a private deployment.",
+    );
+  }
+}
+
 /** Which demo account signs an action: the operator pays, the admin governs. */
 export const demoSignerFor = (action: ActionBody["action"]) =>
   action === "payout" || action === "sealed" || action === "milestone" || action === "fx-payout"
