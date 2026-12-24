@@ -17,6 +17,10 @@
     "demo:milestone": "npm run build -w @veilpay/sdk && node scripts/milestone-demo.mjs",
     "demo:fx": "npm run build -w @veilpay/sdk && node scripts/fx-demo.mjs",
     "demo:pq": "node scripts/pq-demo.mjs",
-    "demo:x402": "node scripts/x402-demo.mjs"
+    "demo:x402": "node scripts/x402-demo.mjs",
+    "demo:record": "node scripts/record-demo.mjs"
+  },
+  "devDependencies": {
+    "playwright": "^1.66.1"
   }
 }

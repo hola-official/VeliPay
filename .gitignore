@@ -22,3 +22,8 @@ graphify-out/
 apps/web/AGENTS.md
 contracts/pq-account/test_snapshots/
 .next-*
+
+# Demo recordings: ~18 MB a take, rebuilt with npm run demo:record.
+# The stills in docs/screenshots/ are committed, since the README shows them.
+docs/*.webm
+docs/demo-output/
