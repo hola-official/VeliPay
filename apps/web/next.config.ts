@@ -16,6 +16,10 @@ const config: NextConfig = {
   // unlink it cannot perform. Pointing the build elsewhere costs nothing and
   // beats fighting the ACL; `next start` reads the same variable.
   distDir: process.env.VEILPAY_DIST_DIR || ".next",
+  // The dev-mode indicator renders a floating badge over the bottom-left of
+  // every page, which lands in the demo recording and makes a deployed product
+  // look like somebody's dev server. Nothing depends on it being visible.
+  devIndicators: false,
   // Pin assets to the build that produced them, so a tab left open across a
   // deploy keeps getting chunks that exist. On Vercel this is the Skew
   // Protection toggle in project settings; set it explicitly only for

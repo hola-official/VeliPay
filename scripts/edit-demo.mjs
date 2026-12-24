@@ -55,9 +55,38 @@ const ffPath = (p) => p.replace(/\\/g, "/").replace(/^([A-Za-z]):/, "$1\\:");
 const ffText = (s) =>
   s.replace(/\\/g, "\\\\").replace(/:/g, "\\:").replace(/'/g, "\u2019").replace(/%/g, "\\%").replace(/,/g, "\\,");
 
+/**
+ * Where ffmpeg is. PATH first, then the places a winget install puts it --
+ * winget drops the binary before it updates PATH, and a shell opened earlier
+ * never sees the change at all, so looking only at PATH fails on a machine
+ * where ffmpeg is perfectly well installed.
+ */
+const CANDIDATES = [
+  process.env.FFMPEG_DIR && path.join(process.env.FFMPEG_DIR, "ffmpeg.exe"),
+  "ffmpeg",
+  path.join(process.env.USERPROFILE ?? "", "tools", "ffmpeg", "ffmpeg.exe"),
+  path.join(process.env.LOCALAPPDATA ?? "", "Microsoft", "WinGet", "Links", "ffmpeg.exe"),
+].filter(Boolean);
+let FF = "ffmpeg";
+let FP = "ffprobe";
+
+async function resolveFfmpeg() {
+  for (const cand of CANDIDATES) {
+    try {
+      const { stdout } = await exec(cand, ["-version"]);
+      FF = cand;
+      FP = cand === "ffmpeg" ? "ffprobe" : path.join(path.dirname(cand), "ffprobe.exe");
+      return stdout.split("\n")[0];
+    } catch {
+      /* try the next one */
+    }
+  }
+  return null;
+}
+
 async function ffmpeg(args, label) {
   try {
-    const { stderr } = await exec("ffmpeg", ["-hide_banner", "-loglevel", "error", "-y", ...args], {
+    const { stderr } = await exec(FF, ["-hide_banner", "-loglevel", "error", "-y", ...args], {
       maxBuffer: 1 << 26,
     });
     if (stderr?.trim()) console.log(`     ${label}: ${stderr.trim().split("\n").slice(0, 2).join(" | ")}`);
@@ -66,14 +95,7 @@ async function ffmpeg(args, label) {
   }
 }
 
-async function haveFfmpeg() {
-  try {
-    const { stdout } = await exec("ffmpeg", ["-version"]);
-    return stdout.split("\n")[0];
-  } catch {
-    return null;
-  }
-}
+
 
 /* ---- The edit list ----------------------------------------------------- */
 async function loadEdl() {
@@ -95,6 +117,19 @@ async function loadEdl() {
     acts.forEach((a, i) => {
       a.narration = quotes[i] ?? "";
       a.words = (a.narration.match(/\S+/g) ?? []).length;
+    });
+
+    /* DEMO_SCRIPT.md quotes FINISHED-CUT times: each act after a terminal one
+       is pushed later by the length of the terminal clip that gets spliced in.
+       The browser track has no such clip, so those timestamps have to be
+       un-shifted before they can index into it -- otherwise the last act is
+       quoted at 3:00 against a 2:58 recording and every cut after it is wrong. */
+    let shift = 0;
+    for (const a of acts) {
+      a.startMs = Math.max(0, a.startMs - shift);
+      if (a.terminal) shift += (a.words / 150) * 60000;
+    }
+    acts.forEach((a, i) => {
       a.endMs = acts[i + 1]?.startMs ?? null;
     });
     console.log("  no edl.json — recovered act boundaries from DEMO_SCRIPT.md");
@@ -107,11 +142,20 @@ async function findStill(duration) {
   // freezedetect reports stretches where the picture does not change. The EDL
   // says where the recorder MEANT to pause; this says where it actually sat
   // still, which also catches network waits nobody planned.
-  const { stderr } = await exec(
-    "ffmpeg",
-    ["-hide_banner", "-i", RAW, "-vf", `freezedetect=n=-55dB:d=${(MAX_STILL_MS / 1000).toFixed(2)}`, "-f", "null", "-"],
+  // -55dB means "almost bit-identical", which nothing in this app ever is:
+  // the connection dot pulses on a 2s loop and the freshness line ticks, so a
+  // screen a human reads as perfectly static still differs frame to frame.
+  // -42dB treats "nothing a viewer cares about moved" as still, which is the
+  // question actually being asked.
+  const threshold = process.env.FREEZE_DB ?? "-42dB";
+  const { stderr, failed } = await exec(
+    FF,
+    ["-hide_banner", "-i", RAW, "-vf", `freezedetect=n=${threshold}:d=${(MAX_STILL_MS / 1000).toFixed(2)}`, "-f", "null", "-"],
     { maxBuffer: 1 << 26 },
-  ).catch((e) => ({ stderr: e.stderr ?? "" }));
+  ).catch((e) => ({ stderr: e.stderr ?? "", failed: !e.stderr }));
+  // A swallowed failure here looks exactly like "no dead air found", which
+  // would silently produce an uncut video. Say so instead.
+  if (failed) throw new Error("freezedetect produced no output — ffmpeg could not read the video");
 
   const spans = [];
   let start = null;
@@ -129,7 +173,7 @@ async function findStill(duration) {
 }
 
 async function probeDuration(file) {
-  const { stdout } = await exec("ffprobe", [
+  const { stdout } = await exec(FP, [
     "-v", "error", "-show_entries", "format=duration", "-of", "default=nw=1:nk=1", file,
   ]);
   return Number(stdout.trim());
@@ -141,30 +185,48 @@ async function probeDuration(file) {
  * ever cut out -- only waiting is.
  */
 function planCuts(spans, duration, acts) {
-  const keep = [];
-  const cap = MAX_STILL_MS / 1000;
   const min = MIN_FIGURE_MS / 1000;
+
+  /* A still screen is not automatically dead air. The recorder holds each act
+     for as long as its narration needs, so most of this stillness is the time
+     a viewer spends LISTENING. Cut it and the voiceover no longer fits the
+     picture -- which is the one thing the recording was built to guarantee.
+
+     So an act may only be tightened by its overrun: the screen time it has
+     beyond what its own narration requires. An act that is already shorter
+     than its narration has no dead air to give, however still it looks. */
+  const budget = new Map();
+  for (const [i, a] of acts.entries()) {
+    const end = a.endMs ?? duration * 1000;
+    const screen = end - a.startMs;
+    const needs = a.needsMs ?? (a.words ? (a.words / 150) * 60000 : screen);
+    const protectedAct = a.terminal || /not private|honest/i.test(a.title);
+    budget.set(i, { from: a.startMs / 1000, to: end / 1000, overrun: protectedAct ? 0 : Math.max(0, screen - needs) / 1000 });
+  }
+
+  const actAt = (t) => [...budget.entries()].find(([, b]) => t >= b.from && t < b.to)?.[0];
+
+  const keep = [];
   let cursor = 0;
   let saved = 0;
-
-  // Never tighten the final act: the honesty table is read flat and at length.
-  const honesty = acts.find((a) => /not private|honest/i.test(a.title));
-  const protectedFrom = honesty ? honesty.startMs / 1000 : Infinity;
-
   for (const s of spans) {
-    if (s.start >= protectedFrom) break;
+    const i = actAt(s.start);
+    if (i === undefined) continue;
+    const b = budget.get(i);
+    if (b.overrun <= 0.2) continue;             // this act owes its time to the voice
     const length = s.end - s.start;
-    if (length <= cap + 0.15) continue;
-    // Leave the first `cap` seconds of the freeze, drop the rest.
-    const cutFrom = s.start + cap;
+    const take = Math.min(length - min, b.overrun);
+    if (take <= 0.2) continue;
+    const cutFrom = s.end - take;
     if (cutFrom - cursor >= min) {
       keep.push({ from: cursor, to: cutFrom });
-      saved += s.end - cutFrom;
+      saved += take;
+      b.overrun -= take;
       cursor = s.end;
     }
   }
   if (cursor < duration) keep.push({ from: cursor, to: duration });
-  return { keep, saved };
+  return { keep, saved, budget };
 }
 
 /* ---- Captions ---------------------------------------------------------- */
@@ -187,14 +249,21 @@ function drawCaptions(acts, totalDur) {
     if (to <= from) continue;
     const lines = captionLines(a.narration ?? a.title);
     for (const [j, line] of lines.entries()) {
-      const y = 800 - 56 - (lines.length - 1 - j) * 38;
+      // 56 px was measured to the TOP of the glyphs, so a two-line caption ran
+      // within a few pixels of the frame edge. Measure up from the bottom of
+      // the last line instead.
+      const y = 800 - 72 - 34 - (lines.length - 1 - j) * 38;
       f.push(
         [
           `drawtext=fontfile='${ffPath(FONT.sans)}'`,
           `text='${ffText(line)}'`,
           "fontsize=26",
           `fontcolor=${INK}`,
-          `box=1:boxcolor=${PAPER}@0.92:boxborderw=14`,
+          // A paper plate on a paper page is invisible, so the caption floated
+          // loose over the UI. The hairline is the same relationship a panel
+          // has to the page in the app.
+          `box=1:boxcolor=${PAPER}@0.94:boxborderw=16`,
+          `bordercolor=${INK}@0.10:borderw=1`,
           "x=72",
           `y=${y}`,
           `enable='between(t,${from.toFixed(2)},${to.toFixed(2)})'`,
@@ -229,11 +298,11 @@ async function makeCard(a, file) {
 
 /* ---- Main -------------------------------------------------------------- */
 async function main() {
-  const version = await haveFfmpeg();
+  const version = await resolveFfmpeg();
   if (!version) {
     console.error("\n  ffmpeg is not on PATH yet.");
     console.error("  Install:  winget install --id Gyan.FFmpeg -e");
-    console.error("  Then open a new shell so PATH picks it up.\n");
+    console.error("  Or point at one:  FFMPEG_DIR=/path/to/bin npm run demo:edit\n");
     process.exit(1);
   }
   await fs.access(RAW).catch(() => {
@@ -258,7 +327,17 @@ async function main() {
   console.log(`  still stretches over ${MAX_STILL_MS}ms : ${spans.length}`);
   console.log(`  dead air removable                : ${saved.toFixed(1)}s`);
   console.log(`  segments kept                     : ${keep.length}`);
-  console.log(`  cut length                        : ${(duration - saved).toFixed(1)}s\n`);
+  // Compare like with like: the browser track only owes screen time to the
+  // acts that are IN it. A terminal act is a separate clip by design, so
+  // counting its narration against the browser track invents a shortfall.
+  const need = (a) => a.needsMs ?? (a.words / (edl.wpm ?? 150)) * 60000;
+  const narrationMs = edl.acts.filter((a) => !a.terminal).reduce((n, a) => n + need(a), 0);
+  const terminalMs = edl.acts.filter((a) => a.terminal).reduce((n, a) => n + need(a), 0);
+  console.log(`  terminal clip to shoot            : ${(terminalMs / 1000).toFixed(1)}s (separate)`);
+  console.log(`  cut length                        : ${(duration - saved).toFixed(1)}s`);
+  console.log(`  narration needs                   : ${(narrationMs / 1000).toFixed(1)}s`);
+  const slack = duration - saved - narrationMs / 1000;
+  console.log(`  picture minus voice               : ${slack >= 0 ? "+" : ""}${slack.toFixed(1)}s${slack < 0 ? "  <-- the voiceover will not fit" : ""}\n`);
 
   if (ANALYZE) {
     await fs.writeFile(
@@ -315,7 +394,13 @@ async function main() {
   // Split the captioned cut at each act boundary and interleave the cards.
   const pieces = [];
   for (const [i, p] of parts.entries()) {
-    const to = parts[i + 1]?.at ?? tightDur;
+    // Never hand ffmpeg a range that runs backwards, whatever the act times say.
+    const to = Math.min(parts[i + 1]?.at ?? tightDur, tightDur);
+    if (to - p.at < 0.2) {
+      console.log(`     body ${i + 1}: skipped, ${(to - p.at).toFixed(2)}s`);
+      pieces.push(p.card);
+      continue;
+    }
     const body = path.join(WORK, `body${i}.mp4`);
     await ffmpeg(
       ["-ss", p.at.toFixed(3), "-to", to.toFixed(3), "-i", captioned,
