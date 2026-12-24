@@ -18,9 +18,12 @@
     "demo:fx": "npm run build -w @veilpay/sdk && node scripts/fx-demo.mjs",
     "demo:pq": "node scripts/pq-demo.mjs",
     "demo:x402": "node scripts/x402-demo.mjs",
-    "demo:record": "node scripts/record-demo.mjs"
+    "demo:record": "node scripts/record-demo.mjs",
+    "demo:edit": "node scripts/edit-demo.mjs",
+    "demo:analyze": "node scripts/edit-demo.mjs --analyze"
   },
   "devDependencies": {
+    "hyperframes": "^0.10.69",
     "playwright": "^1.66.1"
   }
 }

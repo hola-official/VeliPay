@@ -349,6 +349,39 @@ async function main() {
   );
   await fs.writeFile(path.join(ROOT, "DEMO_SCRIPT.md"), `${lines.join("\n")}\n`);
 
+  /* An edit decision list, from the run that produced the video rather than
+     from looking at its pixels afterwards. The recorder knows exactly where it
+     paused and for how long, so scripts/edit-demo.mjs can cut dead air against
+     ground truth instead of guessing from frame differences. */
+  await fs.writeFile(
+    path.join(OUT, "edl.json"),
+    `${JSON.stringify(
+      {
+        video: "docs/veilpay-walkthrough.webm",
+        base: BASE,
+        recordedAt: new Date().toISOString(),
+        durationMs: total,
+        fps: 25,
+        size: { width: 1280, height: 800 },
+        wpm: WPM,
+        pauses: { beat: BEAT, read: READ, study: STUDY },
+        acts: acts.map((a, i) => ({
+          n: i + 1,
+          id: a.id,
+          title: a.title.replace(/\s*\[.*\]$/, "").trim(),
+          terminal: a.terminal,
+          startMs: a.at,
+          endMs: i + 1 < acts.length ? acts[i + 1].at : total,
+          narration: a.narration,
+          words: a.words,
+          needsMs: Math.round(a.needs),
+        })),
+      },
+      null,
+      2,
+    )}\n`,
+  );
+
   console.log(`\n  video      docs/veilpay-walkthrough.webm  (${stamp(total)})`);
   console.log(`  narration  DEMO_SCRIPT.md  (${words} words ≈ ${stamp((words / WPM) * 60000)})`);
   console.log(`  finished   ${stamp(total + termNeeds)} with the terminal insert`);
