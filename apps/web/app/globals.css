@@ -69,6 +69,20 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
+/* Tailwind v4 stopped shipping the old preflight cursor rule, so every button
+   in the app had the arrow of a dead element. Set it once here rather than
+   hanging cursor-pointer off a hundred class lists. */
+button:not(:disabled),
+[role="button"]:not([aria-disabled="true"]),
+summary,
+label[for] {
+  cursor: pointer;
+}
+button:disabled,
+[aria-disabled="true"] {
+  cursor: not-allowed;
+}
+
 :focus-visible {
   outline: 2px solid var(--color-fg);
   outline-offset: 2px;
