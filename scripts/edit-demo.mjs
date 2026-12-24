@@ -28,7 +28,10 @@ const DOCS = path.join(ROOT, "docs");
 const OUT = path.join(DOCS, "demo-output");
 const WORK = path.join(OUT, "work");
 const RAW = path.join(DOCS, "veilpay-walkthrough.webm");
-const FINAL = path.join(DOCS, "veilpay-demo.mp4");
+/* The short judge cut and the full tour are different films from different
+   takes, and both are wanted. Naming them the same file meant whichever ran
+   last silently replaced the other. The EDL records which mode recorded it. */
+let FINAL = path.join(DOCS, "veilpay-demo.mp4");
 
 const ANALYZE = process.argv.includes("--analyze");
 const NO_ZOOM = process.argv.includes("--no-zoom");
@@ -413,6 +416,7 @@ async function main() {
 
   console.log(`\n  ${version}`);
   const edl = await loadEdl();
+  if (edl.tour) FINAL = path.join(DOCS, "veilpay-tour.mp4");
   const duration = await probeDuration(RAW);
   console.log(`  raw ${path.relative(ROOT, RAW)} · ${duration.toFixed(1)}s · ${edl.acts.length} acts\n`);
 

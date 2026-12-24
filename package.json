@@ -21,7 +21,8 @@
     "demo:record": "node scripts/record-demo.mjs",
     "demo:edit": "node scripts/edit-demo.mjs",
     "demo:analyze": "node scripts/edit-demo.mjs --analyze",
-    "demo:voice": "node scripts/voiceover.mjs --mux"
+    "demo:voice": "node scripts/voiceover.mjs --mux",
+    "demo:tour": "node scripts/record-demo.mjs --tour"
   },
   "devDependencies": {
     "hyperframes": "^0.10.69",

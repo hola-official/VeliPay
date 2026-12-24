@@ -29,6 +29,10 @@ const DOCS = path.join(ROOT, "docs");
 const SHOTS = path.join(DOCS, "screenshots");
 const OUT = path.join(DOCS, "demo-output");
 const WRITES = !process.argv.includes("--no-write");
+/* --tour records the whole product: every console tab, the mechanism section
+   on the landing page, the claim page and the docs. It runs about twice as
+   long as the default, which is the under-five-minute judge cut. */
+const TOUR = process.argv.includes("--tour");
 
 /** Pace. Everything on screen is readable or it is not worth filming. */
 const BEAT = 900;       // a short settle between actions
@@ -95,6 +99,16 @@ async function type(page, locator, text) {
   await locator.click();
   await locator.fill("");
   await locator.pressSequentially(text, { delay: 38 });
+}
+
+/**
+ * Wait for a figure that only exists once the chain has answered. networkidle
+ * fires long before this: the console hydrates, then issues its reads, and on
+ * Testnet those take the better part of ten seconds. Filming before they land
+ * records a panel of dashes.
+ */
+async function settled(page, re, timeout = 30000) {
+  await page.getByText(re).first().waitFor({ timeout }).catch(() => {});
 }
 
 /** Scroll so an element sits where a viewer's eye already is, then pause. */
@@ -205,6 +219,92 @@ async function main() {
   await reveal(page, page.getByText("What stays private", { exact: false }).first(), BEAT);
   await hold(page, a1);
 
+  if (TOUR) {
+    /* ---- the mechanism, as the landing page lays it out --------------- */
+    const aMech = act(
+      "mechanism",
+      "The mechanism, in four movements",
+      "Before any of it runs, here is the whole mechanism on one page, in four movements. " +
+        "What the chain will not let you do: a budget it refuses to exceed, and money promised twice that it will not let you spend. " +
+        "What the ledger is not allowed to see: a receipt only your auditor opens, hidden amounts that still add up, " +
+        "and a slot claimable by someone with no wallet at all. Money that waits for proof, including a signature " +
+        "a quantum computer cannot forge. And last, who is actually doing the spending: an agent that cannot overspend, " +
+        "and an agent paying for the data it needs.",
+    );
+    for (const heading of [
+      "What the chain will not let you do",
+      "What the ledger is not allowed to see",
+      "Money that waits for proof",
+      "Who is actually doing the spending",
+    ]) {
+      await reveal(page, page.getByText(heading, { exact: false }).first(), READ);
+    }
+    await shot(page, "10-mechanism");
+    await hold(page, aMech);
+
+    /* ---- the console overview ----------------------------------------- */
+    const aOver = act(
+      "overview",
+      "The treasury, and what is already promised",
+      "This is the console. The treasury balance is public — it is an ordinary balance on the contract's own address, " +
+        "and we never pretend otherwise. What matters is the line under it: the part already reserved against promises " +
+        "nobody has claimed yet. The contract subtracts that before it will let another payout through, " +
+        "so money promised twice is money you cannot spend. Under that, the agent's own policy: a limit per payout, " +
+        "and a rolling twenty-four hour budget.",
+    );
+    await page.goto(`${BASE}/console?tab=overview`, { waitUntil: "networkidle", timeout: 90000 });
+    await page.waitForTimeout(STUDY);
+    await settled(page, /promised, not yet paid/i);
+    await reveal(page, page.getByText(/promised, not yet paid/i).first(), READ);
+    await reveal(page, page.getByText(/Used in the last 24 hours/i).first(), READ);
+    await shot(page, "11-overview");
+    await hold(page, aOver);
+
+    /* ---- the cap, refused by the contract rather than the form --------
+       Worth doing in the browser and not only in the terminal: a judge
+       should see the refusal arrive in the UI a payroll clerk would use. */
+    const aCap = act(
+      "cap",
+      "A budget the contract refuses to exceed",
+      "An ordinary named payout, and a deliberate mistake. The per-payout limit is a hundred XLM, so I will ask for a hundred and fifty. " +
+        "The bar turns red — but that is only my own browser being polite, and a form can always be bypassed. " +
+        "So send it anyway, and watch where the refusal actually comes from: error seven, ExceedsMaxPerTx, raised by the Soroban contract. " +
+        "An agent cannot talk that number round, because it was never asking the interface.",
+    );
+    await page.goto(`${BASE}/console?tab=payouts`, { waitUntil: "networkidle", timeout: 90000 });
+    await page.waitForTimeout(BEAT);
+    const wallet = page.getByRole("button", { name: /Demo Wallet/i }).first();
+    if (await wallet.isVisible().catch(() => false)) {
+      await click(page, wallet);
+      await page.waitForTimeout(BEAT);
+    }
+    const amount1 = page.getByLabel("Amount 1 in XLM", { exact: true });
+    if (await amount1.isVisible().catch(() => false)) {
+      await type(page, amount1, "150");
+      await page.waitForTimeout(READ);
+      await shot(page, "12-over-cap");
+      if (WRITES) {
+        const pay = page.getByRole("button", { name: /^Pay 1 person on Testnet$/ });
+        if (await pay.isEnabled().catch(() => false)) {
+          await click(page, pay);
+          /* Wait for the CONTRACT to answer, not for the warning.
+             The form already says "error #7" before anything is sent, so
+             waiting on that text matched instantly and filmed the button
+             still reading "Waiting for Testnet…" -- the refusal, which is the
+             entire point of the act, happened after the camera moved on.
+             The button swaps its own label while busy, so the original label
+             coming back is the signal that the round trip is over. */
+          const busy = page.getByRole("button", { name: /Waiting for Testnet/i });
+          await busy.waitFor({ timeout: 15000 }).catch(() => {});        // it went busy
+          await busy.waitFor({ state: "hidden", timeout: 120000 }).catch(() => {});  // and came back
+          await page.waitForTimeout(STUDY);
+          await shot(page, "13-cap-refused");
+        }
+      }
+    }
+    await hold(page, aCap);
+  }
+
   /* ---- Act 2 — a sealed batch ----------------------------------------- */
   const a2 = act(
     "sealed",
@@ -248,6 +348,24 @@ async function main() {
     await shot(page, "03-claim-links");
   }
   await hold(page, a2);
+
+  if (TOUR) {
+    const aClaim = act(
+      "claim",
+      "Claimed by someone with no wallet",
+      "Sealing produced three links, one a person. A link is a bearer voucher: whoever holds it can take that slot and nothing else. " +
+        "The employer never had to know their Stellar address in advance, which is the actual blocker for paying a new contractor abroad. " +
+        "This is the page they land on. They can claim with a passkey — no wallet, no account, and no XLM of their own for the fee, " +
+        "because a sponsor covers the reserve. I am not completing it here: a passkey needs a real person touching a real authenticator, " +
+        "and I would rather show you the page than fake the tap.",
+    );
+    await reveal(page, page.getByText(/claim link|voucher/i).first(), READ);
+    await shot(page, "14-vouchers");
+    await page.goto(`${BASE}/claim`, { waitUntil: "networkidle", timeout: 90000 });
+    await page.waitForTimeout(STUDY);
+    await shot(page, "15-claim-page");
+    await hold(page, aClaim);
+  }
 
   /* ---- Act 3 — what a stranger sees ----------------------------------- */
   const a3 = act(
@@ -309,6 +427,66 @@ async function main() {
   }
   await shot(page, "06-local-currency");
   await hold(page, a5fx);
+
+  if (TOUR) {
+    /* ---- pay-on-proof -------------------------------------------------- */
+    const aMile = act(
+      "milestones",
+      "Money that waits for a proof",
+      "Money can also be committed to one deliverable and released only against proof. The amount is reserved and charged to the budget " +
+        "the moment it is committed, so the contractor can see it is there and no other payout can spend it. " +
+        "The recipient is fixed at that moment too, and that is what makes the next part safe: settling takes no authorisation at all, " +
+        "because a proof can release the money but can never redirect it. A relayer can pay the fee. " +
+        "Three kinds of proof: an attestor's signature, a hash preimage, or ML-DSA-65 — the lattice signature NIST standardised in " +
+        "FIPS 204, verified natively by the Stellar host. Its key is sixty-one times the size of an ed25519 key, " +
+        "which is the whole engineering problem: the contract stores only the key's hash and the settler carries the key.",
+    );
+    await page.goto(`${BASE}/console?tab=milestones`, { waitUntil: "networkidle", timeout: 90000 });
+    await page.waitForTimeout(STUDY);
+    const kind = page.getByLabel(/Kind of proof/i).first();
+    if (await kind.isVisible().catch(() => false)) {
+      await reveal(page, kind, READ);
+    }
+    await shot(page, "16-milestones");
+    await hold(page, aMile);
+
+    /* ---- admin --------------------------------------------------------- */
+    const aAdmin = act(
+      "admin",
+      "Revocation, and the limits of the demo",
+      "The admin side: set an agent's caps, change which addresses it may pay, rotate the auditor's key, and revoke an operator outright. " +
+        "Revocation takes effect on the very next transaction, because the contract checks it rather than a server. " +
+        "One honest note. These controls are refused on the deployed site, deliberately — the demo signs with the admin key, " +
+        "so leaving them open in public would let any visitor drain the treasury. They work here, locally, where the flag is set.",
+    );
+    await page.goto(`${BASE}/console?tab=admin`, { waitUntil: "networkidle", timeout: 90000 });
+    await page.waitForTimeout(STUDY);
+    await settled(page, /Change the auditor key/i);
+    await reveal(page, page.getByText(/Change the auditor key/i).first(), READ);
+    await shot(page, "17-admin");
+    await hold(page, aAdmin);
+
+    /* ---- the docs, and the agent-readable guide ------------------------ */
+    const aDocs = act(
+      "docs",
+      "Eleven chapters, and a guide written for agents",
+      "None of this is worth much if nobody can build on it. Eleven chapters of documentation, every one of them matching the contract " +
+        "that is actually deployed — the spending policy, receipts, sealed batches, milestones, cross-currency, post-quantum, " +
+        "the error codes with the reason each one fires, the full API and the SDK. " +
+        "And because the people integrating this increasingly are not people: a machine-readable guide at slash skill dot md, " +
+        "so an agent can read how to pay through VeilPay without a human translating the docs for it first.",
+    );
+    await page.goto(`${BASE}/docs`, { waitUntil: "networkidle", timeout: 90000 });
+    await page.waitForTimeout(STUDY);
+    await shot(page, "18-docs");
+    await page.goto(`${BASE}/docs/errors`, { waitUntil: "networkidle", timeout: 90000 });
+    await page.waitForTimeout(READ);
+    await shot(page, "19-docs-errors");
+    await page.goto(`${BASE}/skill.md`, { waitUntil: "networkidle", timeout: 90000 });
+    await page.waitForTimeout(READ);
+    await shot(page, "20-agent-guide");
+    await hold(page, aDocs);
+  }
 
   /* ---- Act 6 — the agents, in a terminal ------------------------------
      Recorded as its own clip: Playwright captures a browser context, not a
@@ -440,6 +618,7 @@ async function main() {
         fps: 25,
         size: { width: 1280, height: 800 },
         wpm: WPM,
+        tour: TOUR,
         pauses: { beat: BEAT, read: READ, study: STUDY },
         acts: acts.map((a, i) => ({
           n: i + 1,

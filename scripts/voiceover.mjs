@@ -149,8 +149,8 @@ async function main() {
   }
 
   if (MUX) {
-    const video = path.join(DOCS, "veilpay-demo.mp4");
-    const out = path.join(DOCS, "veilpay-demo-narrated.mp4");
+    const video = path.join(DOCS, path.basename(timeline.video));
+    const out = video.replace(/\.mp4$/, "-narrated.mp4");
     await exec(FF, [
       "-hide_banner", "-loglevel", "error", "-y",
       "-i", video, "-i", TRACK,
