@@ -48,6 +48,7 @@ Soroban (Rust, soroban-sdk 30; BN254 host functions for the commitment arithmeti
 10. **Close (10s).** Live on Testnet, open source, MCP-ready. Next: per-slot range proofs and confidential-token settlement.
 
 ## Links
-- Repo: <add GitHub URL>
-- Live app: <add deployment URL>
-- Video: <add video URL>
+- Repo: https://github.com/hola-official/VeliPay
+- SDK: https://www.npmjs.com/package/@veilpay/sdk
+- Live app: https://velipay.vercel.app
+- Video: <add video URL>  <!-- record with DEMO.md, then paste here -->
