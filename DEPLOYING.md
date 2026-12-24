@@ -54,6 +54,7 @@ Set these for Production and Preview.
 | `NEXT_PUBLIC_SITE_URL` | social cards, sitemap | Optional; otherwise the Vercel production URL is used. |
 | `ADMIN_SECRET` | demo wallet | **Testnet only.** Omit to disable the demo. |
 | `OPERATOR_SECRET` | demo wallet | **Testnet only.** |
+| `VEILPAY_DEMO_ADMIN` | admin actions | Leave **unset**. Setting it to `1` lets any visitor withdraw the treasury, rotate the auditor key and revoke the agent, because the server signs those with `ADMIN_SECRET`. |
 | `SPONSOR_SECRET` | gasless claims | **Testnet only.** Pays fees, holds no treasury. |
 | `AUDITOR_VIEW_KEY` | one-click auditor demo | **Testnet only.** Served to the browser by design. |
 | `OPERATOR_ADDRESS` | running without the demo | The operator to show limits for when `OPERATOR_SECRET` is unset. Without either, the console shows no operator. |
