@@ -483,7 +483,10 @@ async function main() {
     if (a.terminal) continue;
     const card = path.join(WORK, `card${a.n}.mp4`);
     await makeCard(a, card);
-    parts.push({ card, at: a.startMs / 1000 });
+    // Carry the act itself. Looking it up by start time later matches the
+    // wrong one: a terminal act takes no browser time, so the act after it
+    // begins at exactly the same timestamp.
+    parts.push({ card, at: a.startMs / 1000, act: a });
   }
   // Split the captioned cut at each act boundary and interleave the cards.
   const pieces = [];
@@ -521,6 +524,31 @@ async function main() {
   } else {
     await fs.copyFile(silent, FINAL);
   }
+
+  /* Where each act begins in the FINISHED cut. Dead-air trimming moves the
+     acts and every chapter card pushes the rest later, so neither the raw
+     timestamps nor the ones in DEMO_SCRIPT.md locate anything in this file.
+     The voiceover is aligned against this, not against either of those. */
+  let at = 0;
+  const timeline = [];
+  for (const [i, part] of parts.entries()) {
+    const body = Math.max(0, Math.min(parts[i + 1]?.at ?? tightDur, tightDur) - part.at);
+    at += CARD_MS / 1000;
+    const act = part.act;
+    timeline.push({
+      n: act?.n ?? i + 1,
+      id: act?.id ?? `act${i + 1}`,
+      title: act?.title ?? "",
+      startSec: Number(at.toFixed(3)),
+      screenSec: Number(body.toFixed(3)),
+      narration: act?.narration ?? "",
+    });
+    at += body;
+  }
+  await fs.writeFile(
+    path.join(OUT, "timeline.json"),
+    `${JSON.stringify({ video: path.relative(ROOT, FINAL), cardSec: CARD_MS / 1000, acts: timeline }, null, 2)}\n`,
+  );
 
   const out = await probeDuration(FINAL);
   const mins = `${Math.floor(out / 60)}:${String(Math.round(out % 60)).padStart(2, "0")}`;

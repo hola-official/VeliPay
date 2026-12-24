@@ -68,6 +68,35 @@ async function shot(page, name) {
   await page.screenshot({ path: path.join(SHOTS, `${name}.png`) });
 }
 
+/**
+ * Click the way a person does: travel to the control, pause, then press.
+ * locator.click() teleports the pointer, so on a recording the UI simply
+ * changes with nothing to explain why. The journey is the explanation.
+ */
+async function point(page, locator, { settle = 260 } = {}) {
+  await locator.scrollIntoViewIfNeeded({ timeout: 15000 });
+  const box = await locator.boundingBox();
+  if (!box) throw new Error("cannot point at an element with no box");
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 22 });
+  await page.waitForTimeout(settle);
+}
+
+async function click(page, locator, opts) {
+  await point(page, locator, opts);
+  await page.mouse.down();
+  await page.waitForTimeout(70);
+  await page.mouse.up();
+  await page.waitForTimeout(180);
+}
+
+/** Type into a field the cursor has visibly moved to, at a human rate. */
+async function type(page, locator, text) {
+  await point(page, locator, { settle: 120 });
+  await locator.click();
+  await locator.fill("");
+  await locator.pressSequentially(text, { delay: 38 });
+}
+
 /** Scroll so an element sits where a viewer's eye already is, then pause. */
 async function reveal(page, locator, pause = READ) {
   try {
@@ -112,6 +141,53 @@ async function main() {
     recordVideo: { dir: DOCS, size: { width: 1280, height: 800 } },
     deviceScaleFactor: 1,
   });
+  /* A cursor the recording can actually see.
+     Playwright records the page, not the desktop compositor, so the real
+     pointer never appears in the video -- clicks happen with nothing on screen
+     to explain them. This injects a cursor into the page itself, which works
+     because page.mouse dispatches genuine mousemove/mousedown events that any
+     listener can follow. addInitScript re-runs it on every navigation. */
+  await ctx.addInitScript(() => {
+    const draw = () => {
+      if (document.getElementById("vp-cursor")) return;
+      const style = document.createElement("style");
+      style.textContent = `
+        #vp-cursor{position:fixed;left:0;top:0;width:22px;height:22px;z-index:2147483647;
+          pointer-events:none;transform:translate(-2px,-2px);transition:opacity .2s;opacity:0}
+        #vp-cursor svg{filter:drop-shadow(0 1px 2px rgba(0,0,0,.45))}
+        #vp-ring{position:fixed;left:0;top:0;width:34px;height:34px;margin:-17px 0 0 -17px;
+          border-radius:999px;border:2px solid #047857;z-index:2147483646;pointer-events:none;
+          opacity:0;transform:scale(.35)}
+        @keyframes vp-tap{from{opacity:.85;transform:scale(.35)}to{opacity:0;transform:scale(1.25)}}
+        .vp-tap{animation:vp-tap .42s cubic-bezier(.16,1,.3,1)}
+        @media (prefers-reduced-motion:reduce){.vp-tap{animation:none}}`;
+      document.head.appendChild(style);
+      const cur = document.createElement("div");
+      cur.id = "vp-cursor";
+      // An arrow, drawn rather than an emoji, so it looks like a pointer and
+      // not like a font fallback on whatever machine renders it.
+      cur.innerHTML =
+        '<svg viewBox="0 0 22 22" width="22" height="22"><path d="M3 2l14 7.5-6.2 1.6L8.3 18z" ' +
+        'fill="#f8f9fb" stroke="#13181f" stroke-width="1.4" stroke-linejoin="round"/></svg>';
+      const ring = document.createElement("div");
+      ring.id = "vp-ring";
+      document.body.append(cur, ring);
+
+      addEventListener("mousemove", (e) => {
+        cur.style.opacity = "1";
+        cur.style.translate = `${e.clientX}px ${e.clientY}px`;
+      }, true);
+      addEventListener("mousedown", (e) => {
+        ring.style.translate = `${e.clientX}px ${e.clientY}px`;
+        ring.classList.remove("vp-tap");
+        void ring.offsetWidth;          // restart the animation
+        ring.classList.add("vp-tap");
+      }, true);
+    };
+    if (document.body) draw();
+    else addEventListener("DOMContentLoaded", draw);
+  });
+
   const page = await ctx.newPage();
   t0 = Date.now();
 
@@ -140,7 +216,7 @@ async function main() {
   );
   await page.goto(`${BASE}/console?tab=payouts`, { waitUntil: "networkidle", timeout: 90000 });
   await page.waitForTimeout(BEAT);
-  await page.getByRole("button", { name: "Sealed, with claim links" }).click();
+  await click(page, page.getByRole("button", { name: "Sealed, with claim links" }));
   await page.waitForTimeout(BEAT);
 
   const people = [
@@ -148,24 +224,24 @@ async function main() {
     ["Dayo T.", "9.5", "Designer", "INV-115"],
     ["Ngozi E.", "7.25", "Contractor", "INV-116"],
   ];
-  await page.getByRole("button", { name: "+ Add payee" }).click();
-  await page.getByRole("button", { name: "+ Add payee" }).click();
+  await click(page, page.getByRole("button", { name: "+ Add payee" }));
+  await click(page, page.getByRole("button", { name: "+ Add payee" }));
   await page.waitForTimeout(BEAT);
   for (const [i, [payee, amount, role, invoice]] of people.entries()) {
     // Exact matching: getByLabel is a substring match, so "Payee 1" also
     // matched the row's own "Remove payee 1" button.
     const field = (name) => page.getByLabel(name, { exact: true });
-    await field(`Payee ${i + 1}`).fill(payee);
-    await field(`Amount ${i + 1} in XLM`).fill(amount);
-    await field(`Role ${i + 1}`).fill(role);
-    await field(`Invoice ${i + 1}`).fill(invoice);
-    await page.waitForTimeout(420);
+    await type(page, field(`Payee ${i + 1}`), payee);
+    await type(page, field(`Amount ${i + 1} in XLM`), amount);
+    await type(page, field(`Role ${i + 1}`), role);
+    await type(page, field(`Invoice ${i + 1}`), invoice);
+    await page.waitForTimeout(140);
   }
   await page.waitForTimeout(READ);
   await shot(page, "02-sealed-form");
 
   if (WRITES) {
-    await page.getByRole("button", { name: /^Seal and create 3 claim links$/ }).click();
+    await click(page, page.getByRole("button", { name: /^Seal and create 3 claim links$/ }));
     // The contract has to accept it. Wait for the claim links, not a spinner.
     await page.getByRole("button", { name: "Create another sealed batch" }).waitFor({ timeout: 150000 });
     await page.waitForTimeout(STUDY);
@@ -200,10 +276,10 @@ async function main() {
   await page.waitForTimeout(BEAT);
   const loadKey = page.getByRole("button", { name: "Load Demo Auditor View Key" });
   if (await loadKey.isVisible().catch(() => false)) {
-    await loadKey.click();
+    await click(page, loadKey);
     await page.waitForTimeout(BEAT);
   }
-  await page.getByRole("button", { name: "Open receipts" }).click();
+  await click(page, page.getByRole("button", { name: "Open receipts" }));
   await page.waitForTimeout(STUDY);      // the cipher-scramble reveal
   await shot(page, "05-auditor-decrypted");
   await page.waitForTimeout(READ);
@@ -224,11 +300,11 @@ async function main() {
   );
   await page.goto(`${BASE}/console?tab=payouts`, { waitUntil: "networkidle", timeout: 90000 });
   await page.waitForTimeout(BEAT);
-  await page.getByRole("button", { name: "In another currency" }).click();
+  await click(page, page.getByRole("button", { name: "In another currency" }));
   await page.waitForTimeout(READ);
   const naira = page.getByRole("button", { name: /tNGNC|naira/i }).first();
   if (await naira.isVisible().catch(() => false)) {
-    await naira.click();
+    await click(page, naira);
     await page.waitForTimeout(BEAT);
   }
   await shot(page, "06-local-currency");

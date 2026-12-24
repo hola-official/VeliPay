@@ -27,3 +27,5 @@ contracts/pq-account/test_snapshots/
 # The stills in docs/screenshots/ are committed, since the README shows them.
 docs/*.webm
 docs/demo-output/
+docs/*.mp4
+docs/voiceover.wav
