@@ -31,6 +31,7 @@ const RAW = path.join(DOCS, "veilpay-walkthrough.webm");
 const FINAL = path.join(DOCS, "veilpay-demo.mp4");
 
 const ANALYZE = process.argv.includes("--analyze");
+const NO_ZOOM = process.argv.includes("--no-zoom");
 const voiceAt = process.argv.indexOf("--voice");
 const VOICE = voiceAt > -1 ? path.resolve(process.argv[voiceAt + 1]) : null;
 
@@ -42,7 +43,11 @@ const FPS = 25;
 const MAX_STILL_MS = 900;    // trim stillness beyond this
 const MIN_FIGURE_MS = 1600;  // never show a figure for less than this
 const CARD_MS = 1200;        // chapter card on screen
-const ZOOM_MAX = 1.06;
+// 1.06 was the style guide ceiling, but on this UI a centre crop at 1.06
+// visibly eats the console sidebar -- 3% a side is ~38px, and the nav lives
+// there. 1.035 reads as a push without removing anything a viewer needs.
+// Pass --no-zoom to drop it entirely.
+const ZOOM_MAX = 1.035;
 
 const FONT = {
   sans: path.join(DOCS, "fonts", "archivo.ttf"),
@@ -240,6 +245,95 @@ function captionLines(text) {
   return [words.slice(0, half).join(" "), words.slice(half).join(" ")];
 }
 
+/**
+ * One keyword per act, and only a term the narration has just introduced.
+ * Matched on the act id so a re-timed recording keeps them attached to the
+ * right moment. Set in mono, because every one of these is a record.
+ */
+const KEYWORDS = {
+  sealed: "Pedersen commitment",
+  public: "one total, no parts",
+  auditor: "X25519 -> AES-256-GCM",
+  currency: "quoted backwards",
+  agents: "ExceedsMaxPerTx (#7)",
+  honesty: "",
+};
+
+/** Titles, for takes recovered from DEMO_SCRIPT.md where ids are act1..actN. */
+const KEYWORD_BY_TITLE = [
+  [/sealed batch/i, KEYWORDS.sealed],
+  [/stranger sees/i, KEYWORDS.public],
+  [/auditor opens/i, KEYWORDS.auditor],
+  [/money they actually spend|another currency/i, KEYWORDS.currency],
+  [/overspend|agent/i, KEYWORDS.agents],
+];
+
+function keywordFor(a) {
+  if (a.id in KEYWORDS) return KEYWORDS[a.id];
+  return KEYWORD_BY_TITLE.find(([re]) => re.test(a.title))?.[1] ?? "";
+}
+
+/** Keyword: 180 ms in, 1.4 s hold, 220 ms out. Arrives, then never moves. */
+function drawKeywords(acts, totalDur) {
+  const f = [];
+  for (const a of acts) {
+    const word = keywordFor(a);
+    if (!word || a.terminal) continue;
+    const end = (a.endMs ?? totalDur * 1000) / 1000;
+    const from = Math.min(a.startMs / 1000 + 1.1, end - 2.0);
+    const to = Math.min(from + 1.8, end - 0.3);
+    if (to <= from) continue;
+    f.push(
+      [
+        `drawtext=fontfile='${ffPath(FONT.mono)}'`,
+        `text='${ffText(word)}'`,
+        "fontsize=22",
+        `fontcolor=${INK}`,
+        `box=1:boxcolor=${PAPER}@0.94:boxborderw=12`,
+        `bordercolor=${INK}@0.10:borderw=1`,
+        "x=w-tw-96",
+        "y=96",
+        // opacity ramp via alpha, so it fades rather than snapping on
+        `alpha='if(lt(t,${from.toFixed(2)}),0,if(lt(t,${(from + 0.18).toFixed(2)}),(t-${from.toFixed(2)})/0.18,` +
+          `if(lt(t,${(to - 0.22).toFixed(2)}),1,if(lt(t,${to.toFixed(2)}),(${to.toFixed(2)}-t)/0.22,0))))'`,
+        `enable='between(t,${from.toFixed(2)},${to.toFixed(2)})'`,
+      ].join(":"),
+    );
+  }
+  return f;
+}
+
+/**
+ * A subtle push onto the figure the narration is naming. One per act, capped
+ * at ZOOM_MAX -- past about 1.08 at this size the UI's hairlines start to
+ * crawl and the whole frame looks resampled, which is worse than no zoom.
+ *
+ * zoompan runs on its own timebase, so the window is expressed in frames
+ * rather than seconds: `on` is the output frame number.
+ */
+function drawZooms(acts, totalDur, fps = FPS) {
+  if (NO_ZOOM) return [];
+  const windows = [];
+  for (const a of acts) {
+    if (a.terminal || /honest|not private/i.test(a.title)) continue;  // never zoom the honesty act
+    const end = (a.endMs ?? totalDur * 1000) / 1000;
+    const from = a.startMs / 1000 + 1.6;
+    const to = Math.min(from + 0.48, end - 0.6);
+    if (to <= from) continue;
+    windows.push({ a: Math.round(from * fps), b: Math.round(to * fps), hold: Math.round((end - 0.3) * fps) });
+  }
+  if (!windows.length) return [];
+  // Build one piecewise expression: ramp inside each window, hold after, 1 elsewhere.
+  const z = windows
+    .map((w) => `if(between(on,${w.a},${w.b}),1+${(ZOOM_MAX - 1).toFixed(3)}*(on-${w.a})/${w.b - w.a},` +
+                `if(between(on,${w.b},${w.hold}),${ZOOM_MAX},`)
+    .join("");
+  const expr = `${z}1${")".repeat(windows.length * 2)}`;
+  return [
+    `zoompan=z='${expr}':d=1:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s=1280x800:fps=${fps}`,
+  ];
+}
+
 function drawCaptions(acts, totalDur) {
   const f = [];
   for (const [i, a] of acts.entries()) {
@@ -375,13 +469,13 @@ async function main() {
     endMs: (a.endMs ?? duration * 1000) * ratio,
   }));
   const captioned = path.join(WORK, "captioned.mp4");
-  const chain = drawCaptions(shifted, tightDur);
+  const chain = [...drawZooms(shifted, tightDur), ...drawCaptions(shifted, tightDur), ...drawKeywords(shifted, tightDur)];
   await ffmpeg(
     ["-i", tightened, "-vf", chain.length ? chain.join(",") : "null",
      "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p", captioned],
     "captions",
   );
-  console.log(`  captions  -> ${chain.length} draws`);
+  console.log(`  captions  -> ${drawCaptions(shifted, tightDur).length} draws, ${drawKeywords(shifted, tightDur).length} keywords, ${drawZooms(shifted, tightDur).length ? "zoom on" : "no zoom"}`);
 
   /* 3. Chapter cards, spliced before each browser act. */
   const parts = [];
