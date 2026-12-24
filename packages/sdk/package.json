@@ -61,7 +61,7 @@
     "@noble/post-quantum": "^0.8.1",
     "@stellar/stellar-sdk": "^17.5.0",
     "@x402/core": "~2.16.0",
-    "@x402/stellar": "^2.16.0"
+    "@x402/stellar": "~2.16.0"
   },
   "devDependencies": {
     "@types/node": "^20.17.0",
