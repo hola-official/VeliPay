@@ -1,7 +1,5 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": "nextjs",
-  "installCommand": "cd ../.. && npm install --workspaces --include-workspace-root",
-  "buildCommand": "cd ../.. && npm run build -w @veilpay/sdk && npm run build -w @veilpay/web",
   "regions": ["iad1"]
 }
