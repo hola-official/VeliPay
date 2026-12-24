@@ -36,6 +36,10 @@
     "./mldsa": {
       "types": "./dist/mldsa.d.ts",
       "import": "./dist/mldsa.js"
+    },
+    "./x402": {
+      "types": "./dist/x402.d.ts",
+      "default": "./dist/x402.js"
     }
   },
   "files": [
@@ -55,7 +59,9 @@
     "@noble/curves": "^2.5.1",
     "@noble/hashes": "^2.5.1",
     "@noble/post-quantum": "^0.8.1",
-    "@stellar/stellar-sdk": "^17.5.0"
+    "@stellar/stellar-sdk": "^17.5.0",
+    "@x402/core": "~2.16.0",
+    "@x402/stellar": "^2.16.0"
   },
   "devDependencies": {
     "@types/node": "^20.17.0",

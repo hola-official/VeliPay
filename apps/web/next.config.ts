@@ -10,6 +10,12 @@ const config: NextConfig = {
   // The Stellar SDK is CommonJS with native-ish bits: let Node require it at
   // runtime rather than bundling it into the server build.
   serverExternalPackages: ["@stellar/stellar-sdk"],
+  // Where the build goes. Normally .next, but on Windows a protected-folder
+  // policy can leave the directory undeletable even to its owner -- takeown
+  // and icacls both refused it here -- which fails every later build on an
+  // unlink it cannot perform. Pointing the build elsewhere costs nothing and
+  // beats fighting the ACL; `next start` reads the same variable.
+  distDir: process.env.VEILPAY_DIST_DIR || ".next",
   // Pin assets to the build that produced them, so a tab left open across a
   // deploy keeps getting chunks that exist. On Vercel this is the Skew
   // Protection toggle in project settings; set it explicitly only for
