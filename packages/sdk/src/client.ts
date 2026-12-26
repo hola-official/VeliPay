@@ -436,14 +436,38 @@ export class VeilPayClient {
    * Seals payees for a batch (see `sealPayee`) and creates it on-chain.
    * Returns the claim secrets with their slot ids; hand each one to its payee only.
    */
-  async createSealedBatch(signer: Signer, payees: SealedPayee[]) {
+  /**
+   * Creates a sealed batch.
+   *
+   * Pass `master` and every claim key and blinding is derived from it rather
+   * than sampled, so the links can be rebuilt later from that one secret
+   * instead of existing only inside the links themselves. The contract is
+   * unchanged either way: it has never seen more than the public key.
+   *
+   * The derivation needs a reference, and the batch id cannot be it -- the
+   * keys must exist before the batch that assigns the id is submitted. The
+   * id the batch is *expected* to get is read first, and returned as `ref`,
+   * so a caller can store it. If another batch takes that id first the links
+   * still work; recovery scans for the ref and checks each candidate against
+   * the public keys on the chain.
+   */
+  async createSealedBatch(signer: Signer, payees: SealedPayee[], opts: { master?: string } = {}) {
     const { auditor_pubkey } = await this.getConfig();
-    const { slots, secrets, total, blindingSum } = sealBatch(auditor_pubkey, payees);
+    const ref = opts.master ? await this.getBatchCount() : undefined;
+    const { slots, secrets, total, blindingSum } = sealBatch(
+      auditor_pubkey,
+      payees,
+      undefined,
+      opts.master ? { master: opts.master, ref: ref! } : undefined,
+    );
     const r = await this.submitSealedBatch(signer, total, slots, blindingSum);
     const batch = await this.getSealedBatch(r.batchId);
     return {
       hash: r.hash,
       batch,
+      ref,
+      /** True when the batch got the id its keys were derived under. */
+      refMatchedId: ref === undefined ? undefined : ref === batch.id,
       claims: secrets.map((secret, i) => ({ slotId: batch.first_slot + i, secret })),
     };
   }

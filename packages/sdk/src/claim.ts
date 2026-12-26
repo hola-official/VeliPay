@@ -16,6 +16,8 @@
  */
 import { bn254 } from "@noble/curves/bn254.js";
 import { ed25519 } from "@noble/curves/ed25519.js";
+import { hkdf } from "@noble/hashes/hkdf.js";
+import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex, hexToBytes, randomBytes, utf8ToBytes } from "@noble/hashes/utils.js";
 import { decryptFromAuditor, encryptToAuditor, ReceiptError } from "./receipt.js";
 
@@ -139,11 +141,127 @@ export function verifyBatchSum(
   return pointToHex(acc) === claimCommitment(total, sumHex);
 }
 
+
+/* ---- deterministic derivation -------------------------------------------
+ *
+ * By default a slot's claim key is random, and its 32-byte seed exists only
+ * inside the link. Lose the link and the slot is unclaimable by everyone --
+ * the employer included -- until the batch expires.
+ *
+ * Derive the seed instead and the links become reproducible: one master
+ * secret regenerates every claim key and blinding the employer ever created.
+ * The bearer property is untouched, because what reaches the chain is still
+ * only the public key, and whoever holds a link can still claim it without
+ * asking anybody. The contract needs no change at all for this -- it has
+ * never seen anything but the public key.
+ *
+ * The derivation is keyed by (master, ref, index). `ref` cannot be the batch
+ * id, because the contract assigns that when the batch is created and the
+ * keys must exist before it is submitted; use the id the batch is expected to
+ * get, from `get_batch_count`. If another batch wins the race the id will
+ * differ, which is why recovery scans a window of refs and checks each
+ * candidate against the public key the chain is holding. A match is proof:
+ * nothing is taken on trust.
+ *
+ * Losing the master loses everything it derived, so it is shown once and must
+ * be stored like any other key. It is not an escrow: it reconstructs links the
+ * employer created, and gives no power over slots created without it.
+ */
+
+const DERIVE_SALT = utf8ToBytes("veilpay/claim-derive/v1");
+
+/** A fresh master secret. 32 bytes, hex. Show it once; it cannot be re-derived. */
+export function newClaimMaster(): string {
+  return bytesToHex(randomBytes(32));
+}
+
+/** 32 bytes from the master for one purpose, slot and ref. */
+function derive(master: string, ref: string | number, index: number, use: string): Uint8Array {
+  const ikm = hexToBytes(master);
+  if (ikm.length !== 32) throw new ReceiptError("a claim master must be 32 bytes of hex");
+  return hkdf(sha256, ikm, DERIVE_SALT, utf8ToBytes(`${use}:${ref}:${index}`), 32);
+}
+
+/**
+ * The claim key seed and blinding for one slot, from the master.
+ *
+ * The blinding is rejection-sampled rather than reduced: taking a 256-bit
+ * value mod r is biased, and more importantly two different byte strings
+ * could then stand for one blinding, which the receipt format explicitly
+ * forbids. Counter bytes keep it deterministic while it retries.
+ */
+export function deriveSlotSecret(master: string, ref: string | number, index: number) {
+  const seed = bytesToHex(derive(master, ref, index, "seed"));
+  for (let i = 0; i < 256; i++) {
+    const candidate = BigInt("0x" + bytesToHex(derive(master, ref, index, `blinding/${i}`)));
+    if (candidate !== 0n && candidate < FR_ORDER) {
+      return { seed, blinding: candidate.toString(16).padStart(64, "0") };
+    }
+  }
+  /* Unreachable in practice: r is within a hair of 2^254, so each draw fails
+     with probability about 1/4 and 256 consecutive failures has probability
+     around 4^-256. Thrown rather than reduced, because silently biasing a
+     blinding is worse than refusing to produce one. */
+  throw new ReceiptError("could not derive a blinding in range");
+}
+
+/**
+ * Rebuilds a slot's claim secret from the master.
+ *
+ * `amount` cannot be derived -- it is data, not a key -- so it is supplied and
+ * then *verified*: the amount and blinding must reopen the commitment the
+ * chain is holding. A wrong amount is refused rather than silently used to
+ * build a link that would fail at the moment someone tried to claim it.
+ */
+export function recoverSlotSecret(
+  master: string,
+  ref: string | number,
+  index: number,
+  amount: bigint,
+  slot: { commitment: string; claim_key: string },
+): ClaimSecret {
+  const { seed, blinding } = deriveSlotSecret(master, ref, index);
+  if (claimPublicKey(seed) !== slot.claim_key.toLowerCase()) {
+    throw new ReceiptError("this master and ref do not derive that slot's claim key");
+  }
+  if (claimCommitment(amount, blinding) !== slot.commitment.toLowerCase()) {
+    throw new ReceiptError("the amount does not reopen that slot's commitment");
+  }
+  return { seed, blinding, amount: amount.toString() };
+}
+
+/**
+ * Finds the ref a batch's slots were derived under, by checking candidates
+ * against the public keys already on the chain. Returns null when none match,
+ * which means the batch was not derived from this master.
+ */
+export function findClaimRef(
+  master: string,
+  slots: readonly { claim_key: string }[],
+  expected: number,
+  window = 16,
+): number | null {
+  if (slots.length === 0) return null;
+  for (let d = 0; d <= window; d++) {
+    for (const ref of d === 0 ? [expected] : [expected - d, expected + d]) {
+      if (ref < 0) continue;
+      const ok = slots.every((s, i) => claimPublicKey(deriveSlotSecret(master, ref, i).seed) === s.claim_key.toLowerCase());
+      if (ok) return ref;
+    }
+  }
+  return null;
+}
+
 /** Creates the on-chain slot and the matching claim secret for one payee. */
-export function sealPayee(auditorPubKey: string, p: SealedPayee, timestamp = Math.floor(Date.now() / 1000)) {
+export function sealPayee(
+  auditorPubKey: string,
+  p: SealedPayee,
+  timestamp = Math.floor(Date.now() / 1000),
+  derived?: { seed: string; blinding: string },
+) {
   if (p.amount <= 0n) throw new ReceiptError("amount must be positive");
-  const seed = randomBytes(32);
-  const blinding = randomBlinding();
+  const seed = derived ? hexToBytes(derived.seed) : randomBytes(32);
+  const blinding = derived ? derived.blinding : randomBlinding();
   const receipt: SealedPayoutReceipt = {
     v: "sealed-2",
     payee: p.payee,
@@ -173,9 +291,15 @@ export function sealBatch(
   auditorPubKey: string,
   payees: readonly SealedPayee[],
   timestamp = Math.floor(Date.now() / 1000),
+  /* Pass a master and the id the batch is expected to get, and every claim
+     key and blinding is derived from them instead of sampled -- so the links
+     can be rebuilt later from the master alone. Omit it and nothing changes. */
+  derive?: { master: string; ref: string | number },
 ) {
   if (payees.length === 0) throw new ReceiptError("a batch needs at least one payee");
-  const sealed = payees.map((p) => sealPayee(auditorPubKey, p, timestamp));
+  const sealed = payees.map((p, i) =>
+    sealPayee(auditorPubKey, p, timestamp, derive ? deriveSlotSecret(derive.master, derive.ref, i) : undefined),
+  );
   const slots = sealed.map((s) => s.slot);
   const secrets = sealed.map((s) => s.secret);
   const total = payees.reduce((acc, p) => acc + p.amount, 0n);

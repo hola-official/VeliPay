@@ -52,7 +52,7 @@
   ],
   "scripts": {
     "build": "tsc -p tsconfig.json",
-    "test": "tsc -p tsconfig.json && node --test dist/receipt.test.js dist/errors.test.js dist/claim.test.js dist/milestone.test.js dist/mldsa.test.js"
+    "test": "tsc -p tsconfig.json && node --test dist/receipt.test.js dist/errors.test.js dist/claim.test.js dist/milestone.test.js dist/mldsa.test.js dist/derive.test.js"
   },
   "dependencies": {
     "@noble/ciphers": "^2.5.0",
