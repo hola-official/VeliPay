@@ -23,6 +23,106 @@ seconds, and a script with no slack always overruns.
 
 ---
 
+## The fast version — 2:30
+
+Use this when you have three minutes or less. It leads with the terminal on
+purpose: **a refusal printed by the Soroban contract is evidence a frontend
+cannot fake**, and it is the single most convincing thing in the project.
+The browser then does the one job a terminal cannot — showing a human
+reading an encrypted ledger.
+
+One command carries the whole middle of it. `npm run demo:fast` builds once,
+then runs the agent demo and the sealed-batch demo back to back in about
+**65 seconds** — you talk over it rather than waiting through it.
+
+### Before you start
+
+```bash
+npm run build -w @veilpay/sdk     # so nothing compiles on camera
+```
+
+Terminal cleared and large, browser on `/console?tab=auditor&demo=1`, nothing
+else open.
+
+---
+
+**0:00 – 0:20 · What it is**
+
+*Do* — Landing page, top of the hero. Do not scroll.
+
+> Payroll has stayed off public blockchains for one reason: everyone would see
+> what everyone earns. VeilPay runs payroll on Stellar anyway, under a budget
+> the contract itself enforces. This is live on Testnet, and I am going to
+> prove both halves of that from a terminal.
+
+---
+
+**0:20 – 1:30 · The proof, in one command**
+
+*Do* — Switch to the terminal. Run it and keep talking:
+
+```bash
+npm run demo:fast
+```
+
+> First, an AI agent with its own key and its own budget. It checks what it has
+> left, pays a contractor five XLM — that settles on Testnet, there is the
+> transaction — and then asks for a hundred and one, over its cap. Refused.
+> Error seven, ExceedsMaxPerTx, and the refusal came from the Soroban contract,
+> not from a form an agent could bypass.
+>
+> Second, a sealed payroll. Only the total is public; each person's amount is a
+> Pedersen commitment on BN254, and because commitments add, the contract
+> proves the hidden amounts sum to the total it is reserving — without learning
+> any of them. Someone claims a slot with no wallet and no XLM for fees. A
+> replay is refused. And an over-committed batch, one that promises more than
+> it declares, is refused too: BatchNotBalanced, error twenty-two. Nobody can
+> over-promise a payroll, and nobody had to reveal a salary to prove it.
+
+*Check* — Two refusals on screen: **#7** and **#22**. Say both numbers aloud.
+
+---
+
+**1:30 – 2:05 · The one thing a terminal cannot show**
+
+*Do* — Browser, `/console?tab=auditor&demo=1`. It decrypts on load.
+
+> One person can open these: the auditor. Their key decrypts the receipts here,
+> in this browser — it never touches a server. And each one is checked against
+> the commitment the chain has held since the payout, so the auditor is not
+> trusting me either. They are verifying. Then it exports as a CSV their
+> accountant can file.
+
+---
+
+**2:05 – 2:30 · What is not private, and close**
+
+*Do* — Landing page, the "What stays private, and what does not" table.
+
+> Payroll tools that overclaim privacy get people hurt, so here is the honest
+> table. Named payouts have public amounts. The treasury balance is public.
+> Only sealed batches hide amounts, and each becomes visible when that slot is
+> claimed. Everything we do hide, we hide for a reason we can show you.
+> Eighty-nine Rust tests, thirty-nine contract functions, every one of them
+> live on Testnet. Thank you.
+
+---
+
+### If it runs long
+
+Cut **1:30 – 2:05** (the auditor) and say one line instead: *"An auditor opens
+these in their own browser with a key that never reaches a server."*
+
+Never cut the last beat. The honesty table is what makes a judge believe
+everything before it.
+
+### If `demo:fast` fails
+
+It needs Stellar Testnet, nothing else. If it cannot reach the RPC it says so
+and changes nothing. Wait and rerun — do not start editing anything on camera.
+
+---
+
 ## Setting up, from cold
 
 Run these in order. The whole thing takes about three minutes, most of it the
