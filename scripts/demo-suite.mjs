@@ -3,7 +3,7 @@
  * output streaming live.
  *
  *   npm run demo:fast     two demos, about 55s  -- the one to narrate over
- *   npm run demo:all      all six, about 3m30s  -- the codebase explaining itself
+ *   npm run demo:all      all seven, about 3m   -- the codebase explaining itself
  *
  * Every demo here shows a success AND a refusal, which is the point of all of
  * them. A success alone proves a payment system exists; a refusal alone proves
@@ -89,6 +89,7 @@ const FAST = [
     ["Money released only by a proof, and a forged proof refused", [path.join("scripts", "milestone-demo.mjs")]],
     ["The same proof, signed with post-quantum ML-DSA-65", [path.join("scripts", "pq-demo.mjs")]],
     ["A live DEX swap and a payout in one transaction", [path.join("scripts", "fx-demo.mjs")]],
+    ["A claim link rebuilt from one secret after the links were lost", [path.join("scripts", "derive-demo.mjs")]],
     ["An agent buying an API call over x402", [path.join("scripts", "x402-demo.mjs")], { needsWeb: true }],
   ];
 

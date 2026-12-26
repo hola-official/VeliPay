@@ -12,7 +12,7 @@ Payroll has stayed off public blockchains for one reason: everyone would see wha
 | App | https://velipay.vercel.app |
 | SDK | `@veilpay/sdk` on npm |
 
-**39 contract functions · 35 typed error codes · 89 Rust tests · 30 SDK tests · 11 chapters of documentation**
+**39 contract functions · 35 typed error codes · 89 Rust tests · 45 SDK tests · 11 chapters of documentation**
 
 ---
 
@@ -52,6 +52,10 @@ The generator `H` is derived by try-and-increment from `sha256("veilpay/pedersen
 Each sealed slot becomes a **bearer claim link**. Send it to someone and they can take that slot and nothing else — the employer never needed their Stellar address in advance, which is the actual blocker for paying a new contractor abroad.
 
 They open the link, tap a **WebAuthn PRF passkey**, and a sponsor creates their account with **sponsored reserves**. They hold zero XLM and pay no fee. `claim` takes no account signature at all: authority is the link's one-time ed25519 key signing over the destination, so a relayer can submit the transaction but can never redirect the money. Unclaimed batches expire after 30 days and the funds return.
+
+**And a lost link is not lost money.** A claim key is generated in the browser and only its public half is ever sent, so by default a link nobody saved is gone — that slot is unclaimable by everyone, the employer included, until the batch expires. Two things fix that. The console refuses to let you leave the page with unsaved links, counting down as you copy them. And an optional **claim master** derives every claim key and blinding with `HKDF-SHA256` over `(master, ref, index)` instead of sampling them, so any link can be rebuilt from that one secret. The contract needed no change for this and got none: it has never seen more than the public key, and the bearer property is untouched — whoever holds a link still claims without asking anybody.
+
+The reference cannot be the batch id, because the keys must exist before the transaction that assigns one; the console derives under the id the batch is expected to get, and recovery scans nearby references and checks each against the public keys the chain is already holding, so a match is proof rather than an assumption. The amount is not derived, because it is data and not a key — recovery asks for it and verifies that it reopens the on-chain commitment, refusing a wrong figure instead of handing back a link that would fail at the moment somebody tried to use it. `npm run demo:derive` proves the whole thing on the live contract: it seals a derived batch, throws the secrets away, rebuilds them from the master alone and claims with the rebuilt link.
 
 ## 5 · Money that waits for a proof
 
@@ -96,6 +100,7 @@ Payroll tools that overclaim privacy get people hurt, so plainly:
 - **Only sealed batches hide amounts**, and each slot becomes visible when *that* slot is claimed — revealing nothing about the others.
 - **The sum check constrains the sum, not each part.** A slot committed to a value outside the payable range still balances the arithmetic, but is unclaimable rather than profitable. Closing it needs a per-slot range proof (Groth16 over BN254) — the next milestone.
 - **This is not a zero-knowledge proof.** The commitments simply add.
+- **A claim master is a real secret.** It lives in the employer's browser and is never transmitted, because anywhere else could rebuild and spend every link they ever issued. Anyone with that device, or the downloaded copy, can do the same for slots still unclaimed. It is optional, and without it links are random and simply unrecoverable — that is the trade, and we state it in the UI rather than only here.
 - **A proof is only as good as what stands behind it.** An attestation is worth the attestor's own check; a preimage proves only that the submitter knew the artifact.
 - **Post-quantum here hardens the attestor's promise, not the network path.** The transaction carrying the settlement is still ed25519-signed, because Protocol 30 added in-contract verification, not a new envelope signature.
 
@@ -106,9 +111,10 @@ git clone https://github.com/hola-official/VeliPay && npm install
 
 npm run demo:fast   # 2 demos, ~55s  — an agent refused by the contract,
                     #                  and a sealed payroll proven to add up
-npm run demo:all    # all 6, ~3min   — the above plus pay-on-proof, a
+npm run demo:all    # all 7, ~3min   — the above plus pay-on-proof, a
                     #                  post-quantum settlement, a live USDC
-                    #                  swap, and an agent buying an API call
+                    #                  swap, a claim link rebuilt after being
+                    #                  lost, and an agent buying an API call
 ```
 
 Every one of them shows a **success and a refusal**, against the deployed

@@ -19,7 +19,7 @@ Teams want to let a payroll clerk or an AI agent pay contractors from a shared t
 
 ## What's live
 - Contract on Testnet, with deploy, payout, revoke, sealed-batch, gasless-claim and agent transactions in [DEPLOYMENTS.md](DEPLOYMENTS.md) — including the calls the contract *rejected*.
-- 89 Rust tests (80 in the payroll contract, 9 in the post-quantum smart account) and 30 SDK tests, CI on every push. Resource-limit tests assert the heaviest cryptography fits real mainnet limits, not generous test-only ones.
+- 89 Rust tests (80 in the payroll contract, 9 in the post-quantum smart account) and 45 SDK tests, CI on every push. Resource-limit tests assert the heaviest cryptography fits real mainnet limits, not generous test-only ones.
 
 ## Honest scope
 - **Named payouts do not hide amounts.** Settlement goes through the standard XLM asset contract, whose `transfer` event shows the amount; a contract test documents exactly this. What is private there is the receipt: role, invoice, memo.
