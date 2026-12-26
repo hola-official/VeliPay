@@ -1,10 +1,11 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { encodeClaimLink, sealBatch, type ClaimSecret } from "@veilpay/sdk/claim";
 import { Voucher } from "./Voucher";
 import { fmtXlm, toStroops } from "@/lib/format";
 import type { AppState, Wallet } from "@/lib/types";
 import { runAction } from "@/lib/wallet";
+import { setUnsavedGuard } from "@/lib/unsaved";
 import { Button, inputCls, NoticeBar, Panel, type Notice } from "../ui";
 
 type Row = { payee: string; amountXlm: string; role: string; invoiceId: string };
@@ -20,6 +21,33 @@ export function SealedPayouts({ state, wallet, refresh }: { state: AppState; wal
   const [notice, setNotice] = useState<Notice>(null);
   const [links, setLinks] = useState<Link[] | null>(null);
   const [copied, setCopied] = useState<number | null>(null);
+  /* Which links have left this page. A link is safe once it has been copied
+     or written to the CSV; until then this page holds the only copy that has
+     ever existed anywhere. */
+  const [saved, setSaved] = useState<Set<number>>(new Set());
+  const unsaved = links ? links.length - saved.size : 0;
+
+  useEffect(() => {
+    if (!unsaved) {
+      setUnsavedGuard(null);
+      return;
+    }
+    const question = `${unsaved} claim link${unsaved === 1 ? "" : "s"} ${
+      unsaved === 1 ? "has" : "have"
+    } not been copied or downloaded yet. Nothing stores them, so leaving now means nobody can claim ${
+      unsaved === 1 ? "that slot" : "those slots"
+    } and the money is locked until the batch expires in 30 days.\n\nLeave anyway?`;
+    setUnsavedGuard(() => question);
+    const onUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();          // the browser shows its own wording, not ours
+      e.returnValue = "";
+    };
+    window.addEventListener("beforeunload", onUnload);
+    return () => {
+      window.removeEventListener("beforeunload", onUnload);
+      setUnsavedGuard(null);       // never leave a guard behind on unmount
+    };
+  }, [unsaved]);
 
   const total = rows.reduce((n, r) => n + (Number(r.amountXlm) || 0), 0);
   const free = Number(state.treasuryXlm) - Number(state.reservedXlm);
@@ -79,6 +107,7 @@ export function SealedPayouts({ state, wallet, refresh }: { state: AppState; wal
   async function copy(i: number, url: string) {
     await navigator.clipboard.writeText(url);
     setCopied(i);
+    setSaved((prev) => new Set(prev).add(i));
     setTimeout(() => setCopied(null), 1500);
   }
 
@@ -87,6 +116,7 @@ export function SealedPayouts({ state, wallet, refresh }: { state: AppState; wal
     const url = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
     Object.assign(document.createElement("a"), { href: url, download: "veilpay-claim-links.csv" }).click();
     URL.revokeObjectURL(url);
+    setSaved(new Set((links ?? []).map((_, i) => i)));   // the CSV holds all of them
   }
 
   if (links)
@@ -98,6 +128,13 @@ export function SealedPayouts({ state, wallet, refresh }: { state: AppState; wal
           description="Send each person their own link, privately. Anyone holding a link can claim it, and these links are not stored anywhere. Copy them now."
           right={<Button variant="ghost" onClick={download}>Download CSV</Button>}
         >
+          {unsaved > 0 && (
+            <p className="mb-4 rounded-lg border border-mask/30 bg-mask/5 px-3 py-2.5 text-sm text-fg">
+              <strong className="font-medium">{unsaved} of {links.length}</strong> not copied yet. These links exist
+              nowhere else — not on the chain, not in the receipt, not on a server. If you leave without saving them,
+              nobody can claim those slots and the money is locked until the batch expires in 30 days.
+            </p>
+          )}
           <ul className="grid gap-3 sm:grid-cols-2">
             {links.map((l, i) => (
               <li key={i}>
@@ -106,7 +143,17 @@ export function SealedPayouts({ state, wallet, refresh }: { state: AppState; wal
             ))}
           </ul>
         </Panel>
-        <Button variant="ghost" onClick={() => setLinks(null)}>Create another sealed batch</Button>
+        <Button
+          variant="ghost"
+          onClick={() => {
+            // This button throws the links away as surely as closing the tab.
+            if (unsaved && !window.confirm(`${unsaved} link${unsaved === 1 ? "" : "s"} not yet copied or downloaded. Discard ${unsaved === 1 ? "it" : "them"}?`)) return;
+            setLinks(null);
+            setSaved(new Set());
+          }}
+        >
+          Create another sealed batch
+        </Button>
       </div>
     );
 

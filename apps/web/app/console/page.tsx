@@ -1,5 +1,6 @@
 "use client";
 import Link from "next/link";
+import { confirmDiscard } from "@/lib/unsaved";
 import { useEffect, useState } from "react";
 import { Mark } from "@/components/brand";
 import { Admin } from "@/components/console/Admin";
@@ -57,6 +58,9 @@ export default function ConsolePage() {
   }, []);
 
   function go(s: Section) {
+    // Sections are client state, so leaving one unmounts it and takes
+    // anything it was holding with it. Claim links exist nowhere else.
+    if (!confirmDiscard()) return;
     setSection(s);
     const url = new URL(window.location.href);
     url.searchParams.set("tab", s);
