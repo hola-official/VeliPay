@@ -103,13 +103,20 @@ Payroll tools that overclaim privacy get people hurt, so plainly:
 
 ```bash
 git clone https://github.com/hola-official/VeliPay && npm install
-npm run demo:agent      # an approved payout, then a real on-chain refusal
-npm run demo:sealed     # a sealed batch, and an over-commit rejected
-npm run demo:milestone  # a forged attestation refused, a real one paid
-npm run demo:fx         # a live Soroswap swap and payout in one transaction
-npm run demo:pq         # a post-quantum settlement
-npm run demo:x402       # an agent buying an API call
+
+npm run demo:fast   # 2 demos, ~55s  — an agent refused by the contract,
+                    #                  and a sealed payroll proven to add up
+npm run demo:all    # all 6, ~3min   — the above plus pay-on-proof, a
+                    #                  post-quantum settlement, a live USDC
+                    #                  swap, and an agent buying an API call
 ```
+
+Every one of them shows a **success and a refusal**, against the deployed
+contract. A success alone would prove only that a payment system exists; a
+refusal alone, that nothing can move. Together they show the limit is real and
+enforced inside Soroban, where no frontend can reach it. (`demo:all` needs the
+web app running for its last step, because the agent buys from this repo's own
+seller route; it says so and skips that step if it is not up.)
 
 ## Tech
 

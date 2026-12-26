@@ -23,7 +23,8 @@
     "demo:analyze": "node scripts/edit-demo.mjs --analyze",
     "demo:voice": "node scripts/voiceover.mjs --mux",
     "demo:tour": "node scripts/record-demo.mjs --tour",
-    "demo:fast": "node scripts/demo-fast.mjs"
+    "demo:fast": "node scripts/demo-suite.mjs",
+    "demo:all": "node scripts/demo-suite.mjs --all"
   },
   "devDependencies": {
     "hyperframes": "^0.10.69",

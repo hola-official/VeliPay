@@ -33,7 +33,13 @@ reading an encrypted ledger.
 
 One command carries the whole middle of it. `npm run demo:fast` builds once,
 then runs the agent demo and the sealed-batch demo back to back in about
-**65 seconds** — you talk over it rather than waiting through it.
+**55 seconds** — you talk over it rather than waiting through it.
+
+If you are not on a clock and would rather let the codebase speak for itself,
+`npm run demo:all` runs all six in **about three minutes**: the two above plus
+pay-on-proof, a post-quantum settlement, a live USDC swap and an agent buying
+an API call over x402. Too long to narrate over, which is exactly why the
+short demo is not built from it. Its last step needs the web app running.
 
 ### Before you start
 
