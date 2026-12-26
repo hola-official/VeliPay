@@ -1,11 +1,13 @@
 "use client";
 import { useEffect, useState } from "react";
-import { encodeClaimLink, sealBatch, type ClaimSecret } from "@veilpay/sdk/claim";
+import { encodeClaimLink, newClaimMaster, sealBatch, type ClaimSecret } from "@veilpay/sdk/claim";
 import { Voucher } from "./Voucher";
 import { fmtXlm, toStroops } from "@/lib/format";
 import type { AppState, Wallet } from "@/lib/types";
 import { runAction } from "@/lib/wallet";
 import { setUnsavedGuard } from "@/lib/unsaved";
+import { downloadMaster, loadMaster, nextBatchRef, saveMaster } from "@/lib/claim-master";
+import { RecoverLinks } from "./RecoverLinks";
 import { Button, inputCls, NoticeBar, Panel, type Notice } from "../ui";
 
 type Row = { payee: string; amountXlm: string; role: string; invoiceId: string };
@@ -25,6 +27,9 @@ export function SealedPayouts({ state, wallet, refresh }: { state: AppState; wal
      or written to the CSV; until then this page holds the only copy that has
      ever existed anywhere. */
   const [saved, setSaved] = useState<Set<number>>(new Set());
+  const [master, setMaster] = useState<string | null>(null);
+  const [showMaster, setShowMaster] = useState(false);
+  useEffect(() => setMaster(loadMaster()), []);
   const unsaved = links ? links.length - saved.size : 0;
 
   useEffect(() => {
@@ -68,6 +73,10 @@ export function SealedPayouts({ state, wallet, refresh }: { state: AppState; wal
       // Sealing happens here. The claim secrets never leave this browser tab.
       // sealBatch also returns the blinding sum that opens the commitment sum;
       // the contract refuses the batch unless the hidden amounts add up to it.
+      /* With a master set, the claim keys are derived from it rather than
+         sampled, so these links can be rebuilt later from that one secret.
+         The ref is the id this batch is expected to get; recovery does not
+         trust it, it scans and checks candidates against the chain. */
       const { slots, secrets, total: totalStroops, blindingSum } = sealBatch(
         state.config.auditor_pubkey,
         rows.map((r) => ({
@@ -76,6 +85,8 @@ export function SealedPayouts({ state, wallet, refresh }: { state: AppState; wal
           role: r.role.slice(0, 64),
           invoiceId: r.invoiceId.slice(0, 64),
         })),
+        undefined,
+        master ? { master, ref: nextBatchRef(state.sealed) } : undefined,
       );
       const { hash } = await runAction(wallet, {
         action: "sealed",
@@ -128,6 +139,11 @@ export function SealedPayouts({ state, wallet, refresh }: { state: AppState; wal
           description="Send each person their own link, privately. Anyone holding a link can claim it, and these links are not stored anywhere. Copy them now."
           right={<Button variant="ghost" onClick={download}>Download CSV</Button>}
         >
+          <p className="mb-4 text-sm text-mute">
+            {master
+              ? "These links were derived from your claim master, so you can rebuild them later if you lose them. Saving them now is still faster than recovering them."
+              : "These links were generated at random and are not recoverable. Set a claim master below before the next batch and future links can be rebuilt."}
+          </p>
           {unsaved > 0 && (
             <p className="mb-4 rounded-lg border border-mask/30 bg-mask/5 px-3 py-2.5 text-sm text-fg">
               <strong className="font-medium">{unsaved} of {links.length}</strong> not copied yet. These links exist
@@ -156,6 +172,51 @@ export function SealedPayouts({ state, wallet, refresh }: { state: AppState; wal
         </Button>
       </div>
     );
+
+  const masterPanel = (
+    <Panel
+      title="Claim master"
+      description="One secret that rebuilds every claim link sealed with it. Without one, a lost link is lost for good — the slot stays unclaimable until the batch expires."
+      right={
+        master ? (
+          <Button variant="ghost" onClick={() => downloadMaster(master)}>Download</Button>
+        ) : (
+          <Button
+            variant="ghost"
+            onClick={() => {
+              const m = newClaimMaster();
+              saveMaster(m);
+              setMaster(m);
+              setShowMaster(true);
+              downloadMaster(m);      // never create one that exists in only one place
+            }}
+          >
+            Create one
+          </Button>
+        )
+      }
+    >
+      {master ? (
+        <div className="space-y-2">
+          <p className="text-sm text-mute">
+            Set. New sealed batches derive their claim keys from it.{" "}
+            <button className="text-fg underline underline-offset-4" onClick={() => setShowMaster((v) => !v)}>
+              {showMaster ? "Hide" : "Show"}
+            </button>
+          </p>
+          {showMaster && <p className="break-all font-mono text-xs text-fg">{master}</p>}
+          <p className="text-xs text-dim">
+            Held in this browser only, never sent anywhere. Anyone with this secret can rebuild and claim any link it
+            derived that is still unclaimed, so keep the downloaded copy somewhere you would keep a private key.
+          </p>
+        </div>
+      ) : (
+        <p className="text-sm text-mute">
+          Not set. Links sealed now use random keys and cannot be recovered.
+        </p>
+      )}
+    </Panel>
+  );
 
   return (
     <div className="space-y-6">
@@ -191,6 +252,8 @@ export function SealedPayouts({ state, wallet, refresh }: { state: AppState; wal
         </div>
         {warning && <p className="mt-4 rounded-lg border border-mask/30 bg-mask/5 px-3 py-2.5 text-sm text-fg">{warning}</p>}
       </Panel>
+      {masterPanel}
+      {master && <RecoverLinks state={state} master={master} />}
       <NoticeBar notice={notice} explorer={explorerUrl} onClose={() => setNotice(null)} />
       <p className="text-sm leading-relaxed text-dim">
         On-chain: the total, the operator, and per payee a commitment, a one-time claim key and a receipt sealed to the auditor.

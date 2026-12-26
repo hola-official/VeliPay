@@ -31,6 +31,35 @@ export default function Sealed() {
         outstanding link is funded. Links expire after 30 days, after which the admin can release what is left.
       </P>
 
+      <H2>Losing a link, and getting it back</H2>
+      <P>
+        A claim key is generated in your browser and only its public half is ever sent anywhere. It is not on the
+        chain, not in the auditor&rsquo;s receipt and not on any server, so by default a link that is never saved is
+        gone: nobody can claim that slot — not the payee, not you, not the admin — until the batch expires and the
+        funds return. The console will not let you leave the page with unsaved links by accident, but an accident is
+        not the only way to lose them.
+      </P>
+      <P>
+        Set a <strong>claim master</strong> and that changes. Every claim key and blinding is then derived from that
+        one secret with <C>HKDF-SHA256</C> over <C>(master, ref, index)</C> instead of being sampled, so any link can
+        be rebuilt from it later. The contract is untouched by this and needs no new version: it has never seen
+        anything but the public key. Nothing about the bearer property changes either — whoever holds a link still
+        claims with it, without asking anybody.
+      </P>
+      <P>
+        The reference cannot be the batch id, because the keys must exist before the transaction that assigns one. The
+        console derives under the id the batch is expected to get; if another batch takes it first the links still
+        work, because recovery scans nearby references and checks each candidate against the public keys the chain is
+        already holding. A match is proof rather than an assumption. The amount is not derived — it is data, not a key
+        — so recovery asks for it and then verifies that the amount and the derived blinding reopen the on-chain
+        commitment, refusing a wrong figure instead of handing back a link that would fail at the moment somebody
+        tried to use it.
+      </P>
+      <P>
+        The master is held in that browser and never transmitted, which is the point: anywhere else could rebuild and
+        spend every link you have issued. Download it, and treat the copy as you would any private key.
+      </P>
+
       <H2>Proving a batch adds up</H2>
       <P>
         Commitments like these are additively homomorphic, so the contract can check a batch without opening it. It adds
