@@ -16,7 +16,7 @@
  * alone proves nothing can move. Together they prove the limit is real and
  * enforced somewhere a frontend cannot reach.
  */
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import path from "node:path";
 import { promisify } from "node:util";
 
@@ -31,12 +31,25 @@ const rule = (title) => {
   console.log(`\x1b[2m${"─".repeat(64)}\x1b[0m\n`);
 };
 
-/** Strip npm's own banner so only the demo's own words are on screen. */
-const clean = (s) =>
-  s
-    .split(/\r?\n/)
-    .filter((l) => !/^\s*$/.test(l) && !/^>\s/.test(l) && !/^npm (warn|notice)/i.test(l))
-    .join("\n");
+/**
+ * Run a step with its output going straight to the terminal.
+ *
+ * It used to be captured and printed afterwards, which was wrong twice over.
+ * stdout and stderr are separate buffers, so concatenating them welded the
+ * first stderr line onto the end of the last stdout line whenever that line
+ * had no trailing newline -- intermittently, depending on flush timing, which
+ * is the worst way to find out on stage. And buffering meant the screen sat
+ * empty for twenty-five seconds and then dumped everything at once. Inherited
+ * stdio keeps the interleaving the child intended and lets each line appear as
+ * the contract answers, so the demo looks alive while you are talking over it.
+ */
+function runLive(cmd, args) {
+  return new Promise((resolve) => {
+    const child = spawn(cmd, args, { cwd: ROOT, shell: true, stdio: "inherit" });
+    child.on("close", (code) => resolve(code ?? 0));
+    child.on("error", () => resolve(1));
+  });
+}
 
 async function main() {
   process.stdout.write("  building the SDK and the agent CLI once … ");
@@ -60,13 +73,11 @@ async function main() {
 
   for (const [title, cmd, args] of steps) {
     rule(title);
-    const r = await run(cmd, args, { cwd: ROOT, shell: true, maxBuffer: 1 << 26 }).catch((e) => e);
-    const body = clean(`${r.stdout ?? ""}${r.stderr ?? ""}`);
-    console.log(body || "  (no output)");
+    const code = await runLive(cmd, args);
     // A non-zero exit here is a real failure: the REFUSALS these demos show
     // are expected results the scripts handle, not crashes.
-    if (r.code) {
-      console.error(`\n  ${cmd} exited ${r.code} — this is a failure, not one of the expected refusals.\n`);
+    if (code) {
+      console.error(`\n  ${cmd} exited ${code} — this is a failure, not one of the expected refusals.\n`);
       process.exit(1);
     }
   }
