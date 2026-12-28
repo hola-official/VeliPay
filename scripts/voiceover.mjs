@@ -242,7 +242,27 @@ async function main() {
   }
 
   if (MUX) {
-    const video = path.join(DOCS, path.basename(timeline.video));
+    /* timeline.json records the cut it was written for, but that file can be
+       gone or renamed -- a tour render and a short render write different
+       names, and the media is gitignored, so whichever was built last is what
+       survives. Falling back beats failing after an hour of synthesis, and
+       the chosen file is printed, because quietly narrating a different video
+       than the one asked for would be worse than an error. */
+    const named = path.join(DOCS, path.basename(timeline.video ?? ""));
+    const video = (await exists(named))
+      ? named
+      : (await [path.join(DOCS, "veilpay-tour.mp4"), path.join(DOCS, "veilpay-demo.mp4")]
+          .reduce(async (acc, f) => (await acc) || ((await exists(f)) ? f : null), Promise.resolve(null)));
+    if (!video) {
+      console.error(`\n  no video to narrate. timeline.json names ${timeline.video}, which is not there,` +
+        `\n  and neither veilpay-tour.mp4 nor veilpay-demo.mp4 is in docs/. Record one first:` +
+        `\n    npm run demo:tour   (or demo:record), then npm run demo:edit\n`);
+      process.exit(1);
+    }
+    if (video !== named) {
+      console.log(`  note      timeline.json names ${path.basename(named)}, which is gone; ` +
+        `using ${path.basename(video)}`);
+    }
     const out = video.replace(/\.mp4$/, "-narrated.mp4");
     await exec(FF, [
       "-hide_banner", "-loglevel", "error", "-y",
