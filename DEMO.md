@@ -129,6 +129,36 @@ and changes nothing. Wait and rerun — do not start editing anything on camera.
 
 ---
 
+## Narration, if you are not reading it live
+
+Two engines, both offline, both aligned to `docs/demo-output/timeline.json`
+so the words land on the pictures they describe:
+
+```bash
+npm run demo:voice                              # Kokoro, and lay it into the video
+node scripts/voiceover.mjs                      # synthesise only, and report the fit
+node scripts/voiceover.mjs --kokoro-voice af_heart   # af_heart | am_fenrir | bm_fable
+node scripts/voiceover.mjs --engine sapi        # the Windows voice, no install needed
+```
+
+**Kokoro** is a neural voice from the `unveo` skill (`npx unveo@latest --agent
+claude`, then it fetches a venv and its model on first run; it needs Python
+3.10+). It is the default when that venv is present. **SAPI** is the voice
+Windows already has — far more robotic, but it needs nothing installed, so the
+script still runs on a bare machine.
+
+Neither is a human. If you can record yourself reading `DEMO.md`, do that
+instead; a real voice beats both and this is the one part of the pipeline a
+machine does not do well.
+
+The cryptographic terms are respelled for the ear before they are spoken —
+`SAY_AS` in `scripts/voiceover.mjs` turns `BN254` into "B N two-five-four" and
+`ed25519` into "E D twenty-five five nineteen", because a listener hears a
+curve name and a speech engine otherwise emits noise. Add a term there if you
+change the script. The first run voices every sentence and is slow; after that
+they are cached per voice and pace, so only lines you actually edited are
+re-voiced.
+
 ## Setting up, from cold
 
 Run these in order. The whole thing takes about three minutes, most of it the

@@ -20,6 +20,8 @@
  */
 import { execFile } from "node:child_process";
 import fs from "node:fs/promises";
+import fsSync from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 
@@ -35,6 +37,48 @@ const arg = (flag, fallback) => {
   return i > -1 && process.argv[i + 1] ? process.argv[i + 1] : fallback;
 };
 const VOICE = arg("--voice", "Zira");
+/* Kokoro is an offline neural voice that ships with the unveo skill; SAPI is
+   the one Windows already has. Kokoro sounds enough better that it is the
+   default when its model is on disk, but SAPI stays reachable so this script
+   still runs on a machine without unveo. */
+const UNVEO_HOME = path.join(os.homedir(), ".unveo");
+const UNVEO_PY = path.join(UNVEO_HOME, "venv", "Scripts", "python.exe");
+const UNVEO_SKILL = path.join(os.homedir(), ".claude", "skills", "unveo");
+const KOKORO_VOICE = arg("--kokoro-voice", "bm_fable");
+const KOKORO_RATE = arg("--kokoro-rate", "+0%");
+const ENGINE = arg("--engine", "");
+/* How many Kokoro processes to run at once. One process does not saturate
+   this machine -- onnxruntime's own threading got it to about 2.5 of 4 cores
+   and no further -- so the remaining speed is in running several. Each loads
+   its own copy of the model (about 450 MB), which is the reason this is a
+   choice and not simply the core count. */
+const JOBS = Math.max(1, Number(arg("--jobs", "1")) || 1);
+
+/**
+ * How to read the terms a speech engine gets wrong.
+ *
+ * These are spelled for the ear, not the eye. A listener hears "B N two five
+ * four" and knows the curve; they hear espeak's attempt at "BN254" and hear
+ * noise. Left alone deliberately: Soroban, NIST and FIPS, which are said as
+ * words and which espeak already reads correctly.
+ */
+const SAY_AS = {
+  XLM: "X L M",
+  BN254: "B N two-five-four",
+  ed25519: "E D twenty-five five nineteen",
+  "ML-DSA-65": "M L D S A sixty-five",
+  API: "A P I",
+  USDC: "U S D C",
+  SDK: "S D K",
+  CLI: "C L I",
+  MCP: "M C P",
+  "HKDF-SHA256": "H K D F, S H A two fifty-six",
+  X25519: "X twenty-five five nineteen",
+  "AES-256-GCM": "A E S two fifty-six, G C M",
+  SAC: "S A C",
+  "SEP-41": "SEP forty-one",
+  x402: "x four-oh-two",
+};
 const RATE = Number(arg("--rate", "0"));
 const MUX = process.argv.includes("--mux");
 
@@ -60,6 +104,8 @@ async function resolveFfmpeg() {
   }
   return false;
 }
+
+const exists = async (f) => !!(await fs.stat(f).catch(() => null));
 
 const dur = async (f) =>
   Number((await exec(FP, ["-v", "error", "-show_entries", "format=duration", "-of", "default=nw=1:nk=1", f])).stdout.trim());
@@ -98,15 +144,62 @@ async function main() {
   }
   await fs.mkdir(VOICE_DIR, { recursive: true });
 
-  console.log(`\n  voice ${VOICE} · rate ${RATE}\n`);
+  const engine = ENGINE || ((await exists(UNVEO_PY)) ? "kokoro" : "sapi");
+  if (engine === "kokoro" && !(await exists(UNVEO_PY))) {
+    console.error("\n  Kokoro was asked for but unveo's venv is not at " + UNVEO_PY +
+      "\n  Install it with: npx unveo@latest --agent claude\n");
+    process.exit(1);
+  }
+  const spoken_acts = timeline.acts.filter((a) => a.narration);
+  if (engine === "kokoro") {
+    /* One process for every act: loading the model costs far more than
+       speaking a line, so per-act calls would dominate the run. */
+    /* Longest act first into the emptiest shard, so one 140-word act does not
+       leave two processes idle while the third finishes. */
+    const shards = Array.from({ length: Math.min(JOBS, spoken_acts.length) }, () => []);
+    for (const a of [...spoken_acts].sort((x, y) => y.narration.length - x.narration.length)) {
+      shards.sort((u, v) => u.reduce((n, b) => n + b.narration.length, 0) - v.reduce((n, b) => n + b.narration.length, 0));
+      shards[0].push(a);
+    }
+    console.log(`\n  kokoro ${KOKORO_VOICE} · rate ${KOKORO_RATE} · ${spoken_acts.length} acts` +
+      `${shards.length > 1 ? ` · ${shards.length} processes` : ""}\n`);
+
+    const runs = await Promise.all(shards.map(async (acts, i) => {
+      const job = path.join(VOICE_DIR, `kokoro-job${i}.json`);
+      await fs.writeFile(job, JSON.stringify({
+        voice: KOKORO_VOICE,
+        rate: KOKORO_RATE,
+        say_as: SAY_AS,
+        jobs: acts.map((a) => ({ text: a.narration, wav: path.join(VOICE_DIR, `act${a.n}.wav`) })),
+      }), "utf8");
+      return exec(UNVEO_PY, [path.join(ROOT, "scripts", "kokoro-say.py"), job], {
+        env: { ...process.env, UNVEO_SKILL, UNVEO_HOME },
+        maxBuffer: 1 << 24,
+      }).catch((e) => ({ stdout: "", stderr: String(e) }));
+    }));
+    const bad = runs.flatMap((r) => (r.stdout || "").split(/\r?\n/))
+      .map((l) => { try { return JSON.parse(l); } catch { return null; } })
+      .find((o) => o && o.error);
+    if (bad) { console.error(`\n  ${bad.error}\n`); process.exit(1); }
+    const missing = spoken_acts.filter((a) => !fsSync.existsSync(path.join(VOICE_DIR, `act${a.n}.wav`)));
+    if (missing.length) {
+      console.error(`\n  no audio for act(s) ${missing.map((a) => a.n).join(", ")}:\n` +
+        runs.map((r) => r.stderr).filter(Boolean).join("\n").slice(0, 900) + "\n");
+      process.exit(1);
+    }
+  }
+
+  if (engine === "sapi") console.log(`\n  voice ${VOICE} · rate ${RATE}\n`);
   const pieces = [];
   let over = 0;
 
   for (const a of timeline.acts) {
     if (!a.narration) continue;
     const wav = path.join(VOICE_DIR, `act${a.n}.wav`);
-    const txt = path.join(VOICE_DIR, `act${a.n}.txt`);
-    await speak(a.narration, wav, txt);
+    if (engine === "sapi") {
+      const txt = path.join(VOICE_DIR, `act${a.n}.txt`);
+      await speak(a.narration, wav, txt);
+    }
     const spoken = await dur(wav);
     const fits = spoken <= a.screenSec;
     if (!fits) over += spoken - a.screenSec;
