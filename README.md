@@ -44,15 +44,11 @@ All data is live from the Testnet contract.
 
 ## The walkthrough
 
-`npm run demo:record` drives Chrome through the whole product against the live
-Testnet contract and records it. It writes the browser track to
-`docs/veilpay-walkthrough.webm`, a still per act to `docs/screenshots/`, and
-`DEMO_SCRIPT.md` — narration with the **measured** timestamp of each act, so a
-voiceover can be read in one take.
+**Watch it: https://youtu.be/Uw_U8ZluXbc** (5:36)
 
-The run makes real Testnet writes: a sealed batch, an agent payout, an on-chain
-refusal and an x402 settlement. Pass `--no-write` to rehearse the camera moves
-without spending anything.
+Every transaction in the video is real, on Stellar Testnet: a sealed batch, a
+gasless passkey claim, a milestone released by proof, a Soroswap swap and payout
+in one transaction, and an x402 settlement.
 
 | 1. The problem, on a live contract | 2. A sealed batch | 3. What a stranger sees |
 |---|---|---|
@@ -62,11 +58,9 @@ without spending anything.
 |---|---|---|
 | ![Auditor](docs/screenshots/05-auditor-decrypted.png) | ![Local currency](docs/screenshots/06-local-currency.png) | ![Honest table](docs/screenshots/07-honest-table.png) |
 
-The video is not committed — it is ~19 MB a take and rebuilt on demand. Two acts
-are terminal rather than browser (`npm run demo:agent`, `npm run demo:x402`),
-because Playwright records a browser context and not a desktop;
-`DEMO_SCRIPT.md` marks where to cut to them and keeps their real output under
-`docs/demo-output/`.
+Prefer to run it yourself? `npm run demo:sealed`, `demo:milestone`, `demo:agent`,
+`demo:fx`, `demo:pq` and `demo:x402` each hit the deployed contract; their real
+output is kept under `docs/demo-output/`.
 
 ## What's in the repo
 

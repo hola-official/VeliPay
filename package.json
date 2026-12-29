@@ -18,11 +18,6 @@
     "demo:fx": "npm run build -w @veilpay/sdk && node scripts/fx-demo.mjs",
     "demo:pq": "node scripts/pq-demo.mjs",
     "demo:x402": "node scripts/x402-demo.mjs",
-    "demo:record": "node scripts/record-demo.mjs",
-    "demo:edit": "node scripts/edit-demo.mjs",
-    "demo:analyze": "node scripts/edit-demo.mjs --analyze",
-    "demo:voice": "node scripts/voiceover.mjs --mux",
-    "demo:tour": "node scripts/record-demo.mjs --tour",
     "demo:fast": "node scripts/demo-suite.mjs",
     "demo:all": "node scripts/demo-suite.mjs --all",
     "demo:derive": "npm run build -w @veilpay/sdk && node scripts/derive-demo.mjs"
