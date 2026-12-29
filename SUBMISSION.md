@@ -51,4 +51,4 @@ Soroban (Rust, soroban-sdk 30; BN254 host functions for the commitment arithmeti
 - Repo: https://github.com/hola-official/VeliPay
 - SDK: https://www.npmjs.com/package/@veilpay/sdk
 - Live app: https://velipay.vercel.app
-- Video: <add video URL>  <!-- record with DEMO.md, then paste here -->
+- Video: https://youtu.be/Uw_U8ZluXbc

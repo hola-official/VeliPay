@@ -8,6 +8,8 @@ Companies, DAOs and AI agents need to pay people from a shared treasury without 
 
 Those per-person amounts are hidden, but they are not unchecked: each is a Pedersen commitment, and the contract **adds the commitments up and refuses any batch whose hidden amounts do not sum to the total it reserves** — spend caps enforced on figures the ledger cannot read. Anyone can re-run that check, and it needs no proving system or trusted setup.
 
+**Demo video (5:36):** https://youtu.be/Uw_U8ZluXbc — every transaction in it is real, on Testnet.
+
 **Live on Stellar Testnet:** [`CDNHULRVJKX23XVVKXEKSQKQBSCHHJMEHCG7H46J7ZQWTQ7RIIQU56LG`](https://stellar.expert/explorer/testnet/contract/CDNHULRVJKX23XVVKXEKSQKQBSCHHJMEHCG7H46J7ZQWTQ7RIIQU56LG). Accounts and transaction hashes are in [DEPLOYMENTS.md](DEPLOYMENTS.md).
 
 ## Quickstart
