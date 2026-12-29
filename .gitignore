@@ -29,3 +29,6 @@ docs/*.webm
 docs/demo-output/
 docs/*.mp4
 docs/voiceover.wav
+
+# agent notes, not product documentation
+CLAUDE.md
