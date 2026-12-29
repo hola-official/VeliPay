@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 import { artifactId, generateAttestorKey, preimageExpect, signAttestation } from "@veilpay/sdk/milestone";
-import { fmtXlm } from "@/lib/format";
+import { fmtXlm, xlmFromStroops } from "@/lib/format";
 import type { AppState, Milestone, Wallet } from "@/lib/types";
 import { runAction } from "@/lib/wallet";
 import { Button, Field, inputCls, NoticeBar, Panel, StatusPill, TxLink, type Notice } from "../ui";
@@ -133,7 +133,7 @@ export function Milestones({ state: app, wallet, refresh }: { state: AppState; w
               };
             })();
       const { hash } = await runAction(wallet, body);
-      setNotice({ kind: "ok", text: `Proof accepted. ${fmtXlm(m.amount)} XLM paid to the recipient.`, hash });
+      setNotice({ kind: "ok", text: `Proof accepted. ${xlmFromStroops(m.amount)} XLM paid to the recipient.`, hash });
       setSettling(null);
       setProof("");
       refresh();
@@ -264,7 +264,7 @@ export function Milestones({ state: app, wallet, refresh }: { state: AppState; w
                     <div className="min-w-0">
                       <p className="flex items-center gap-2 text-sm text-fg">
                         <span className="font-mono text-xs text-dim">#{m.id}</span>
-                        <span className="font-semibold">{fmtXlm(m.amount)} XLM</span>
+                        <span className="font-semibold">{xlmFromStroops(m.amount)} XLM</span>
                         <span className="text-mute">to {m.recipient.slice(0, 6)}…</span>
                       </p>
                       <p className="mt-1 text-xs text-dim">

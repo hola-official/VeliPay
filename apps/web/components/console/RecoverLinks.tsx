@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 import { encodeClaimLink, findClaimRef, recoverSlotSecret } from "@veilpay/sdk/claim";
-import { fmtXlm, toStroops } from "@/lib/format";
+import { fmtXlm, toStroops, xlmFromStroops } from "@/lib/format";
 import type { AppState } from "@/lib/types";
 import { Button, inputCls, Panel } from "../ui";
 
@@ -86,7 +86,7 @@ export function RecoverLinks({ state, master }: { state: AppState; master: strin
             <option value="">Choose a batch…</option>
             {batches.map((b) => (
               <option key={b.id} value={b.id}>
-                #{b.id} · {fmtXlm(b.total)} XLM · {b.slot_count - b.claimed_count} of {b.slot_count} unclaimed
+                #{b.id} · {xlmFromStroops(b.total)} XLM · {b.slot_count - b.claimed_count} of {b.slot_count} unclaimed
               </option>
             ))}
           </select>

@@ -1,6 +1,6 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
-import { fmtXlm, toStroops } from "@/lib/format";
+import { fmtXlm, toStroops, xlmFromStroops } from "@/lib/format";
 import type { AppState, Wallet } from "@/lib/types";
 import { runAction } from "@/lib/wallet";
 import { LOCAL_CURRENCIES } from "@veilpay/sdk/config";
@@ -73,7 +73,7 @@ export function FxPayouts({ state, wallet, refresh }: { state: AppState; wallet:
 
   const amountInMax = quote ? (BigInt(quote.amountIn) * (10_000n + SLIPPAGE_BPS)) / 10_000n : 0n;
   const free = Number(state.treasuryXlm) - Number(state.reservedXlm);
-  const bound = Number(fmtXlm(amountInMax.toString()));
+  const bound = Number(amountInMax) / 1e7; // XLM, for the comparisons below
   const warning = !venue
     ? "No FX venue is allowlisted. The admin must allow a router and the token it may buy before anyone can pay in another currency."
     : !policy
@@ -83,7 +83,7 @@ export function FxPayouts({ state, wallet, refresh }: { state: AppState; wallet:
         : !quote
           ? null
           : bound > Number(policy.maxPerTxXlm)
-            ? `Buying this would let the treasury spend up to ${fmtXlm(amountInMax.toString())} XLM, over the ${policy.maxPerTxXlm} XLM per-payout limit. Error #7.`
+            ? `Buying this would let the treasury spend up to ${xlmFromStroops(amountInMax)} XLM, over the ${policy.maxPerTxXlm} XLM per-payout limit. Error #7.`
             : bound > Number(operator.remainingXlm)
               ? `More than the ${fmtXlm(operator.remainingXlm)} XLM left today. Error #8.`
               : bound > free
@@ -111,7 +111,7 @@ export function FxPayouts({ state, wallet, refresh }: { state: AppState; wallet:
       });
       setNotice({
         kind: "ok",
-        text: `Paid ${amount} ${name(venue.token_out)} — bought and settled in one transaction, for about ${fmtXlm(quote.amountIn)} XLM.`,
+        text: `Paid ${amount} ${name(venue.token_out)} — bought and settled in one transaction, for about ${xlmFromStroops(quote.amountIn)} XLM.`,
         hash,
       });
       setAmount("");
@@ -213,14 +213,14 @@ export function FxPayouts({ state, wallet, refresh }: { state: AppState; wallet:
               ) : quote && venue ? (
                 <>
                   <p className="text-fg">
-                    <span className="font-semibold">{fmtXlm(quote.amountIn)} XLM</span>
+                    <span className="font-semibold">{xlmFromStroops(quote.amountIn)} XLM</span>
                     <span className="text-mute"> buys exactly </span>
                     <span className="font-semibold">
                       {amount} {name(venue.token_out)}
                     </span>
                   </p>
                   <p className="mt-1 text-xs text-dim">
-                    The contract is allowed to spend up to {fmtXlm(amountInMax.toString())} XLM (1% over the quote). Anything dearer
+                    The contract is allowed to spend up to {xlmFromStroops(amountInMax)} XLM (1% over the quote). Anything dearer
                     than that is refused rather than overpaid — the rate is read off the pool again when the transaction lands.
                   </p>
                 </>
