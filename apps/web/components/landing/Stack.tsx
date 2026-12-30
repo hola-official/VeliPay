@@ -82,14 +82,24 @@ function Movement({ n, title, blurb }: { n: string; title: string; blurb: string
   );
 }
 
+const DEMOTED: [string, string][] = [
+  ["Reserved, so nothing is promised twice", "Sealing a batch or committing a milestone subtracts the amount from what the treasury may still pay, so a claim can never bounce."],
+  ["Hidden amounts that still add up", "A sealed batch publishes one total and keeps each amount off-chain as a Pedersen commitment on BN254. The contract refuses a batch whose commitments do not sum to the total it declares."],
+  ["Committed to a deliverable, released by a proof", "A milestone reserves the money and fixes the recipient when it is created, so a proof can release it but never redirect it — which is why a relayer can pay the fee."],
+  ["Signatures a quantum computer cannot forge", "ML-DSA-65 (FIPS 204), verified by the contract itself under Protocol 30, for an attestation that has to outlive the work it signs off."],
+  ["An agent that cannot overspend", "The same contract handed to an AI agent as MCP tools: it reads its own remaining budget, pays a contractor, and is refused on chain when it asks for more than its cap."],
+  ["An agent paying for the data it needs", "A priced endpoint answers HTTP 402 with its terms; the agent signs a Soroban authorization entry and a facilitator settles it on Stellar."],
+  ["Paid in the money they pay rent in", "The treasury holds one asset. The contract buys the payout currency on Soroswap and settles the batch in a single transaction."],
+];
+
 const REST: [string, string][] = [
-  ["Published SDK", "@veilpay/sdk on npm \u2014 nine entry points, with the receipt crypto on @noble alone so it runs in a browser."],
+  ["Published SDK", "@veilpay/sdk on npm — nine entry points, with the receipt crypto on @noble alone so it runs in a browser."],
   ["MCP server and CLI", "Eight tools over stdio, and a veilpay command for budget, pay, receipts, milestones, venues and every demo."],
   ["Post-quantum smart account", "A __check_auth account whose single signer is ML-DSA-65, enrolled once by key hash and never replaceable."],
-  ["Admin, and its limits", "Treasury recovery, auditor-key rotation, venue allow-listing and operator revocation \u2014 each gated on-chain by require_auth, and refused outright by the public deployment\u2019s own signer."],
+  ["Admin, and its limits", "Treasury recovery, auditor-key rotation, venue allow-listing and operator revocation — each gated on-chain by require_auth, and refused outright by the public deployment’s own signer."],
   ["Agent-readable docs", "skill.md and llms.txt, so an agent can drive the contract without a human reading the README to it first."],
   ["Proof it holds", "89 Rust tests and 30 SDK tests, including resource-limit tests that assert the heaviest paths fit real mainnet limits rather than generous test-only ones."],
-  ["Honest about the gaps", "The commitment check constrains the sum and not each part; a named payout\u2019s amount is public; the treasury balance is public. All three are written down rather than glossed."],
+  ["Honest about the gaps", "The commitment check constrains the sum and not each part; a named payout’s amount is public; the treasury balance is public. All three are written down rather than glossed."],
 ];
 
 export function Stack() {
@@ -97,20 +107,16 @@ export function Stack() {
     <section id="stack" className="border-t border-line">
       <div className="mx-auto max-w-6xl px-4 py-20 sm:px-6">
         <div className="max-w-3xl">
-          <h2 className="t-section text-fg">Ten mechanisms, one payroll run.</h2>
+          <h2 className="t-section text-fg">Three mechanisms, one payroll run.</h2>
           <p className="measure mt-4 t-body text-mute">
             None of this is a wrapper around a payment API. Each piece is a property the Soroban contract enforces or a
-            piece of cryptography the chain itself verifies, and they are only useful together: caps without sealed
-            receipts is a public salary list, sealed receipts without caps is an agent with your treasury.
+            piece of cryptography the chain itself verifies, and the three below are only useful together: caps without
+            sealed receipts is a public salary list, sealed receipts without caps is an agent with your treasury. The
+            rest of what is built is listed underneath them.
           </p>
         </div>
 
-        <Movement
-          n="I"
-          title="What the chain will not let you do"
-          blurb="Limits that hold whoever is asking \u2014 a payroll clerk, a stolen key, or an agent that has talked itself into a larger number."
-        />
-        <div className="mt-6 space-y-4">
+        <div className="mt-10 space-y-4">
           <Plate
             n="01"
             kind="Soroban"
@@ -120,94 +126,18 @@ export function Stack() {
           />
           <Plate
             n="02"
-            kind="Reserved counter"
-            title="Money promised twice is money you do not have"
-            body="Sealing a batch or committing a milestone subtracts the amount from what the treasury may still pay \u2014 at the moment it is promised, not when it is claimed. So a contractor can see the money is already set aside, and no later payout, withdrawal or swap can quietly spend it first."
-            figure={<Reserved />}
-            flip
-          />
-        </div>
-
-        <Movement
-          n="II"
-          title="What the ledger is not allowed to see"
-          blurb="A public chain shows everyone everything. These are the three ways VeilPay takes that back without asking anyone to trust us."
-        />
-        <div className="mt-6 space-y-4">
-          <Plate
-            n="03"
-            kind="X25519 \u00b7 AES-256-GCM"
+            kind="X25519 · AES-256-GCM"
             title="A receipt only your auditor opens"
             body="Every payout writes a receipt encrypted to the auditor key: role, invoice, memo. The chain stores its SHA-256 commitment, so the auditor decrypts in their own browser, recomputes the hash and checks it matches what the ledger has held since the payout. Nothing is taken on trust, including from us."
             figure={<Envelope />}
-          />
-          <Plate
-            n="04"
-            kind="Pedersen \u00b7 BN254"
-            title="Hidden amounts that still add up"
-            body="A sealed batch publishes one total and keeps every individual amount off-chain as a curve point. Because those points add, the contract can check the parts sum to the total it is reserving \u2014 without learning any of them. No circuit, no trusted setup, no proving system: 46,500 CPU instructions against a 100,000,000 limit."
-            figure={<Summation />}
             flip
           />
           <Plate
-            n="05"
-            kind="Passkeys \u00b7 sponsored reserves"
+            n="03"
+            kind="Passkeys · sponsored reserves"
             title="Claimed by someone with no wallet"
-            body="A sealed slot is claimed with a link and a signature, not an account. The recipient makes a passkey, a sponsor covers the reserve and the fee, and the contract pays out \u2014 so a contractor with an empty account and no XLM can still be paid, without the employer learning their address in advance."
+            body="A sealed slot is claimed with a link and a signature, not an account. The recipient makes a passkey, a sponsor covers the reserve and the fee, and the contract pays out — so a contractor with an empty account and no XLM can still be paid, without the employer learning their address in advance."
             figure={<Voucherette />}
-          />
-        </div>
-
-        <Movement
-          n="III"
-          title="Money that waits for proof"
-          blurb="Payment on delivery, where the contract holds the funds and a piece of cryptography \u2014 not an invoice chase \u2014 is what releases them."
-        />
-        <div className="mt-6 space-y-4">
-          <Plate
-            n="06"
-            kind="Attestation \u00b7 preimage"
-            title="Committed to a deliverable, released by a proof"
-            body="Money can be put behind one piece of work: the amount is reserved and charged against the caps the moment it is committed, and only a valid attestation or the artifact itself releases it. A forged proof is refused on-chain. If nothing ever arrives the funds return after ninety days \u2014 though the spent budget does not, by design."
-            figure={<Proof />}
-          />
-          <Plate
-            n="07"
-            kind="Protocol 30 \u00b7 CAP-87"
-            title="Signatures a quantum computer cannot forge"
-            body="A milestone attestor vouches for delivered work, and that key may sit in a CI system for years. It can sign with ML-DSA-65 \u2014 the lattice scheme NIST standardised in FIPS 204 \u2014 verified natively by the Stellar host. The key is sixty-one times larger than an ed25519 one, which is the whole engineering problem. A companion smart account goes further: its only signer is ML-DSA, so the authority over the treasury is post-quantum too."
-            figure={<KeyScale />}
-            flip
-          />
-        </div>
-
-        <Movement
-          n="IV"
-          title="Who is actually doing the spending"
-          blurb="Payroll is not only people paying people any more. An agent with a key needs limits it cannot argue with, and a way to buy what it needs."
-        />
-        <div className="mt-6 space-y-4">
-          <Plate
-            n="08"
-            kind="MCP"
-            title="An agent that cannot overspend"
-            body="The same contract, handed to an AI agent as a set of tools. The agent checks its own remaining budget, pays a contractor, and lists receipts \u2014 and when it asks for more than its policy allows, the refusal comes from the chain, not from a prompt that asked it nicely."
-            figure={<AgentLog />}
-          />
-          <Plate
-            n="09"
-            kind="x402 \u00b7 HTTP 402"
-            title="An agent paying for the data it needs"
-            body="Agents do not only pay people, they pay for things. A priced endpoint answers 402 with its terms, the agent signs a Soroban authorization entry for one transfer, and a facilitator submits it and covers the fee. The reason for the spend \u2014 which project, which invoice \u2014 goes into a sealed receipt, because x402 records who paid whom and never why."
-            figure={<Http402 />}
-            flip
-          />
-          <Plate
-            n="10"
-            kind="Soroswap"
-            title="Paid in the money they pay rent in"
-            body="The treasury holds one asset; the contract buys the payout currency and settles the batch in a single transaction. Each person is owed an exact local sum, so the swap is quoted backwards from what they are owed, and the bound on treasury spend is what the caps are checked against. Venues are allow-listed as a pair, because a DEX will sell a worthless token too."
-            figure={<Exchange />}
           />
         </div>
 
@@ -215,12 +145,12 @@ export function Stack() {
             particular bounty item should find it here rather than conclude it
             was never built. */}
         <div className="mt-16 border-t border-line pt-10">
-          <h3 className="text-[1.15rem] leading-tight font-semibold tracking-[-0.015em] text-fg">And the rest of it</h3>
+          <h3 className="text-[1.15rem] leading-tight font-semibold tracking-[-0.015em] text-fg">More</h3>
           <p className="measure mt-1.5 text-sm leading-relaxed text-mute">
-            The parts that are real and working but do not need a diagram to believe.
+            Everything else that is built, deployed and working on Testnet today.
           </p>
           <dl className="rows mt-6 border-t border-hair text-sm">
-            {REST.map(([k, v]) => (
+            {[...DEMOTED, ...REST].map(([k, v]) => (
               <div key={k} className="grid gap-1 py-4 sm:grid-cols-[13rem_1fr] sm:gap-6">
                 <dt className="font-medium text-fg">{k}</dt>
                 <dd className="measure text-mute">{v}</dd>

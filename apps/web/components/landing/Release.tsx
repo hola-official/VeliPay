@@ -61,7 +61,7 @@ export function Release() {
       <figcaption className="sheet-band flex items-baseline justify-between gap-3 px-5 py-3">
         <span className="t-sheet text-fg">Payroll · December</span>
         <span className="font-mono text-[11px] tracking-tight text-mute">
-          {opened ? "opened with the auditor key" : "as Stellar publishes it"}
+          {opened ? "opened with the auditor key" : "sealed: one total on chain"}
         </span>
       </figcaption>
 
@@ -134,7 +134,7 @@ export function Release() {
       </span>
 
       <span className="sr-only">
-        A payroll document with three amounts struck out in ink, then cleared and stamped as audited.
+        A sealed payroll batch with three amounts hidden, then opened with the auditor key and stamped as audited.
       </span>
     </figure>
   );

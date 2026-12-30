@@ -210,7 +210,8 @@ export function Figure({
         {/* A treasury that just took a deposit should be seen to change, so a
             plain figure rolls to its new value. Anything with other characters
             in it -- a count, a date, a status -- is printed as it came. */}
-        {ROLLS.test(value) ? <Odometer value={Number(value.replace(/,/g, ""))} /> : value}
+        {/* A count has no decimals; money does. Follow whatever was passed in. */}
+        {ROLLS.test(value) ? <Odometer value={Number(value.replace(/,/g, ""))} dp={value.includes(".") ? 2 : 0} /> : value}
         {unit && <span className="ml-1 text-[0.95rem] text-dim">{unit}</span>}
       </p>
       <p className="mt-2 text-[13px] text-mute">{name}</p>

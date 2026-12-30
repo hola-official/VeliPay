@@ -31,6 +31,9 @@ export function Overview({ state, wallet, refresh, go }: { state: AppState; wall
   const spent = Math.max(0, capN - left);
   const pct = capN ? Math.min(100, (spent / capN) * 100) : 0;
   const perTxPct = capN ? Math.min(100, (Number(policy?.maxPerTxXlm ?? 0) / capN) * 100) : 0;
+  // What the contract would really let an agent spend now: the treasury
+  // less everything already promised to sealed slots and milestones.
+  const freeXlm = Math.max(0, Number(state.treasuryXlm) - Number(state.reservedXlm));
 
   return (
     <div className="space-y-6">
@@ -40,11 +43,25 @@ export function Overview({ state, wallet, refresh, go }: { state: AppState; wall
             value={fmtXlm(state.treasuryXlm)}
             unit="XLM"
             name="Treasury"
-            note={Number(state.reservedXlm) > 0 ? `${fmtXlm(state.reservedXlm)} promised, not yet paid` : "Held by the contract"}
+            note={Number(state.reservedXlm) > 0 ? `${fmtXlm(state.reservedXlm)} promised, ${fmtXlm(String(freeXlm))} free to pay` : "Held by the contract"}
           />
         </Cell>
         <Cell>
-          <Figure value={fmtXlm(operator.remainingXlm)} unit="XLM" name="Agent can still spend" note="In the rolling 24 hours" />
+          {/* The cap is not the only limit: a payout also needs free treasury
+              (balance less what sealed batches and milestones reserved). Showing
+              the cap alone promises headroom that is not there, so show whichever
+              binds first and say which one it is. */}
+          <Figure
+            value={fmtXlm(String(Math.min(Number(operator.remainingXlm), freeXlm)))}
+            unit="XLM"
+            name="Agent can still spend"
+            tone={freeXlm < Number(operator.remainingXlm) ? "mask" : "plain"}
+            note={
+              freeXlm < Number(operator.remainingXlm)
+                ? `Held down by the free treasury; the 24-hour cap has ${fmtXlm(operator.remainingXlm)} XLM left`
+                : "In the rolling 24 hours"
+            }
+          />
           {policy && (
             <div className="mt-3">
               <QuotaBar

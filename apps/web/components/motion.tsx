@@ -247,7 +247,7 @@ export function SettlementBeam({ stage }: { stage: 0 | 1 | 2 | 3 }) {
  * changing under you is something you can see happen rather than something you
  * have to notice. Used only on the headline totals.
  */
-export function Odometer({ value, className = "" }: { value: number; className?: string }) {
+export function Odometer({ value, dp = 2, className = "" }: { value: number; dp?: number; className?: string }) {
   const still = useReducedMotion();
   const spring = useSpring(value, { stiffness: 90, damping: 22, mass: 0.8 });
   const [shown, setShown] = useState(value);
@@ -267,7 +267,7 @@ export function Odometer({ value, className = "" }: { value: number; className?:
 
   return (
     <span className={`tnum font-mono ${className}`}>
-      {shown.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+      {shown.toLocaleString("en-US", { minimumFractionDigits: dp, maximumFractionDigits: dp })}
     </span>
   );
 }

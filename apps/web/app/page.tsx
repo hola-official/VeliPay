@@ -67,12 +67,12 @@ export default function Landing() {
         <section className="mx-auto grid max-w-6xl gap-12 px-4 pt-10 pb-20 sm:px-6 lg:grid-cols-[1.05fr_1fr] lg:items-center lg:gap-16 lg:pt-20 lg:pb-28">
           <div className="max-w-xl">
             <h1 className="t-display text-balance text-fg">
-              Run payroll on a public ledger without publishing what anyone earns.
+              Pay your team and your AI agents on Stellar.
             </h1>
             <p className="mt-6 max-w-[34rem] text-[17px] leading-relaxed text-mute">
-              Stellar settles in seconds and shows everybody everything, which is why payroll has stayed off it. VeilPay
-              pays your people and your agents on Stellar under a budget the contract enforces, and leaves every amount
-              struck out to the public and legible to one auditor holding one key.
+              Limits the contract enforces, and receipts only your auditor can open. Stellar settles in seconds and
+              shows everybody everything, which is why payroll has stayed off it. Seal a batch and the chain sees one
+              total instead of each person's pay, and still proves the hidden amounts add up to it.
             </p>
             <div className="mt-8 flex flex-wrap gap-3">
               <Link href="/console" className="inline-flex h-11 items-center rounded-lg bg-fg px-5 text-[15px] font-semibold text-bg hover:bg-white">
