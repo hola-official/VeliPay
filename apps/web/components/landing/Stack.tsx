@@ -98,7 +98,7 @@ const REST: [string, string][] = [
   ["Post-quantum smart account", "A __check_auth account whose single signer is ML-DSA-65, enrolled once by key hash and never replaceable."],
   ["Admin, and its limits", "Treasury recovery, auditor-key rotation, venue allow-listing and operator revocation — each gated on-chain by require_auth, and refused outright by the public deployment’s own signer."],
   ["Agent-readable docs", "skill.md and llms.txt, so an agent can drive the contract without a human reading the README to it first."],
-  ["Proof it holds", "89 Rust tests and 30 SDK tests, including resource-limit tests that assert the heaviest paths fit real mainnet limits rather than generous test-only ones."],
+  ["Proof it holds", "89 Rust tests and 45 SDK tests, including resource-limit tests that assert the heaviest paths fit real mainnet limits rather than generous test-only ones."],
   ["Honest about the gaps", "The commitment check constrains the sum and not each part; a named payout’s amount is public; the treasury balance is public. All three are written down rather than glossed."],
 ];
 

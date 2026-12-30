@@ -28,7 +28,7 @@ npm run dev                 # http://localhost:3000 (landing), /console (the app
 npm run demo:agent          # agent pays a contractor, then the contract rejects an over-cap payment
 npm run demo:sealed         # sealed batch, sponsored 0-XLM account, gasless claim, replay refused
 npm test                    # SDK tests (receipts, claim links, errors)
-cd contracts && cargo test  # 30 contract tests
+cd contracts && cargo test  # 89 contract tests
 ```
 
 

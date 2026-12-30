@@ -206,7 +206,7 @@ export function Figure({
   const colour = { plain: "text-fg", ok: "text-ok", mask: "text-mask", bad: "text-bad" }[tone];
   return (
     <div className="min-w-0">
-      <p className={`tnum truncate font-mono text-[1.75rem] leading-none tracking-[-0.02em] ${colour}`}>
+      <p className={`tnum truncate font-mono text-[clamp(1.25rem,1.9vw,1.75rem)] leading-none tracking-[-0.02em] ${colour}`}>
         {/* A treasury that just took a deposit should be seen to change, so a
             plain figure rolls to its new value. Anything with other characters
             in it -- a count, a date, a status -- is printed as it came. */}

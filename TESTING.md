@@ -468,13 +468,13 @@ node packages/mcp-server/dist/cli.js pay-in contractor-2 <USDC address> 5000000
 ## The whole suite in one go
 
 ```bash
-# Contract: 72 unit tests
+# Contract: 89 unit tests
 cd contracts && cargo test && cd ..
 
 # Contract builds to WASM
 cd contracts && stellar contract build && cd ..
 
-# SDK: 24 unit tests
+# SDK: 45 unit tests
 npm test -w @veilpay/sdk
 
 # SDK against the live contract (needs the network)

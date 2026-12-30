@@ -35,7 +35,7 @@ export default function DocsIndex() {
         pre-funded Testnet demo wallet. Make a sealed batch under Payouts, open one of the claim links it gives you, and
         claim it to a passkey wallet — no account, no funds, no extension.
       </P>
-      <Code label="Or run it locally (Node 22 recommended)">{`git clone <this repo> veilpay && cd veilpay
+      <Code label="Or run it locally (Node 22 recommended)">{`git clone https://github.com/hola-official/VeliPay.git veilpay && cd veilpay
 cp .env.example .env          # fill in Testnet keys, see the comments
 npm install && npm run dev    # http://localhost:3000
 
@@ -44,7 +44,7 @@ npm run demo:agent            # agent payout, then an on-chain cap rejection
 npm run demo:sealed           # sealed batch, sponsored account, gasless claim
 npm run demo:milestone        # a forged proof refused, a real one paid
 npm run demo:fx               # buy a currency and pay in it, in one transaction
-cd contracts && cargo test    # 72 contract tests`}</Code>
+cd contracts && cargo test    # 89 contract tests`}</Code>
       <P>
         There is also a walkthrough of every feature written for someone testing it for the first time, in{" "}
         <C>TESTING.md</C> in the repository.
