@@ -10,6 +10,8 @@ Those per-person amounts are hidden, but they are not unchecked: each is a Peder
 
 **Demo video (5:36):** https://youtu.be/Uw_U8ZluXbc — every transaction in it is real, on Testnet.
 
+**In 52 seconds:** [an agent asking for more than its cap, refused by the contract](docs/agent-refused.mp4) — `ExceedsMaxPerTx` (#7), rejected during simulation, so no transaction is ever submitted.
+
 **Live on Stellar Testnet:** [`CDNHULRVJKX23XVVKXEKSQKQBSCHHJMEHCG7H46J7ZQWTQ7RIIQU56LG`](https://stellar.expert/explorer/testnet/contract/CDNHULRVJKX23XVVKXEKSQKQBSCHHJMEHCG7H46J7ZQWTQ7RIIQU56LG). Accounts and transaction hashes are in [DEPLOYMENTS.md](DEPLOYMENTS.md).
 
 ## Quickstart
